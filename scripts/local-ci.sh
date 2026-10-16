@@ -38,6 +38,7 @@ echo "==> Frontend dependencies / TypeScript / production build"
     echo "Note: package-lock.json is not committed yet; npm install will resolve packages."
     npm install --no-audit --no-fund
   fi
+  npm run test:export
   npm run build
 )
 

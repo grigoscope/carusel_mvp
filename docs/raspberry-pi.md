@@ -1,146 +1,90 @@
-# Raspberry Pi staging: локальный CI + SSH + постоянный HTTPS
+# Raspberry Pi: GitHub release branch + systemd + existing Nginx
 
-Схема: ноутбук -> локальный pytest + TypeScript/Vite -> SSH/rsync -> Raspberry Pi (user systemd) -> Cloudflare Tunnel. GitHub Actions не используются.
+## Pipeline
+- Laptop: after merging PRs to main, run local pytest + TypeScript/Vite build using scripts/publish-pi.sh.
+- GitHub: separate deploy/raspberry branch holds ONLY the tested backend source and compiled frontend/dist. No GitHub Actions required.
+- Pi: ~/bin/carusel-update fetches deploy/raspberry and activates it using systemd with a health check and rollback.
+- Existing Nginx: route a dedicated hostname to 127.0.0.1:18787. Do not replace existing configuration.
+- This is a manual deployment; an ordinary git push to main does not deploy automatically.
 
-## Предварительные условия
-
-- Raspberry Pi OS Bookworm/Debian с systemd, Python 3.11+ и SSH-доступом.
-- На ноутбуке Python 3.11+, Node.js 20+, npm, SSH и rsync.
-- У пользователя на Raspberry должны быть права sudo **только для первоначальной настройки**.
-- Доступ к GitHub с Raspberry не нужен: собираем frontend и передаём готовые файлы с ноутбука.
-- Наш сервис занимает только **127.0.0.1:18787** и не мешает сайтам на обычных портах 80/443.
-
-## 1. Подготовить Raspberry (один раз)
-
-После клонирования проекта на ноутбуке:
-
+## On the laptop after merging PR #1 and deployment PR
+Run:
 ~~~bash
-scp scripts/pi/bootstrap.sh pi@raspberrypi.local:~/carusel-bootstrap.sh
-ssh -t pi@raspberrypi.local 'bash ~/carusel-bootstrap.sh'
-~~~
-
-Замените pi@raspberrypi.local на свой рабочий SSH-адрес (можно Tailscale IP или DNS-имя). Скрипт установит Python/rsync/curl, включит linger и создаст сервис systemd пользователя. Пароли, ключи SSH и токены в репозиторий не добавлять.
-
-## 2. Проверки полностью на ноутбуке
-
-~~~bash
+git switch main
+git pull --ff-only origin main
 bash scripts/install-hooks.sh
-bash scripts/local-ci.sh
+bash scripts/publish-pi.sh
 ~~~
+publish-pi.sh requires clean main matching origin/main. It executes scripts/local-ci.sh on the laptop, then publishes the tested bundle to the deploy branch. Since frontend/dist is built on the laptop and stored on deploy/raspberry, Pi needs no Node.js.
 
-После установки Git hook перед **каждым git push** запускает pytest и сборку frontend. Пуш прерывается при ошибке. Hooks локальны для текущего клона, на другие компьютеры не передаются без отдельной установки.
-
-Первый запуск устанавливает зависимости. Пока нет package-lock.json, npm выбирает версии по диапазонам package.json. Позже добавим lockfile для воспроизводимости.
-
-## 3. Деплой через SSH
-
+## One-time Raspberry setup
+Change the sample hostname and username to yours. On the laptop:
 ~~~bash
-export PI_SSH_TARGET=pi@raspberrypi.local
-export PI_SSH_PORT=22
-bash scripts/deploy-pi.sh
+scp scripts/pi/bootstrap.sh scripts/pi/update-from-github.sh pi@raspberrypi.local:~/
+ssh -t pi@raspberrypi.local 'bash ~/bootstrap.sh'
 ~~~
+This installs Python 3.11+, venv, git and curl, creates a user systemd service with linger and installs ~/bin/carusel-update. It listens only on 127.0.0.1:18787 and survives SSH logout and reboots.
 
-Каждый деплой:
-1. Запускает локальные тесты и сборку.
-2. Отправляет по SSH/rsync только backend-код, backend requirements и уже собранный frontend/dist.
-3. На Raspberry создаёт **отдельную Python venv для каждого релиза**, устанавливая ARM-совместимые зависимости.
-4. Переключает симлинк current, перезапускает user systemd-сервис.
-5. Проверяет /api/v1/health. При неудаче **восстанавливает предыдущий релиз**.
-
-Программа продолжает работать после закрытия SSH, ноутбука и перезагрузки Raspberry (при условии включённого systemd linger). Деплой запускается вручную, поэтому случайные незаконченные изменения не отправляются на Raspberry; скрипт тестирует текущее содержимое локальных файлов, даже если оно ещё не закоммичено.
-
-Для осмотра сервиса:
+### Read-only deploy key (private GitHub repository)
+On Pi:
 ~~~bash
-ssh pi@raspberrypi.local 'systemctl --user status carusel --no-pager'
-ssh pi@raspberrypi.local 'journalctl --user -u carusel -n 100 --no-pager'
-ssh pi@raspberrypi.local 'curl -fsS http://127.0.0.1:18787/api/v1/health'
+mkdir -p ~/.ssh
+chmod 700 ~/.ssh
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_carusel -C "carusel-raspberry-deploy"
+cat ~/.ssh/id_ed25519_carusel.pub
 ~~~
+Add the displayed PUBLIC key to the repository Settings -> Deploy keys -> Add deploy key, leaving **Allow write access** OFF. Do not share the private key. GitHub instructions: https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys
 
-## 4. Cloudflare Tunnel, HTTPS 24/7
-
-Для постоянного удобного адреса нужен домен, DNS которого обслуживает Cloudflare. Если домена нет, используйте ngrok с выделяемым dev-доменом (см. официальный сайт).
-
-На Raspberry установите cloudflared из официального APT-репозитория (поддерживаемый Debian/Ubuntu):
-
+Edit ~/.ssh/config on Pi to include (merge with existing config if needed):
+~~~sshconfig
+Host github.com
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_ed25519_carusel
+    IdentitiesOnly yes
+~~~
 ~~~bash
-sudo mkdir -p --mode=0755 /usr/share/keyrings
-curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
-echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo tee /etc/apt/sources.list.d/cloudflared.list
-sudo apt-get update
-sudo apt-get install -y cloudflared
+chmod 600 ~/.ssh/config
+ssh -T git@github.com
 ~~~
+On first connection verify GitHub's host fingerprint before accepting:
+https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
 
-Для другой архитектуры Raspberry проверьте пакет на странице https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/
-
+## Updating on Pi
+After publishing a tested release from the laptop, SSH into Pi:
 ~~~bash
-cloudflared tunnel login
-cloudflared tunnel create carusel-staging
-cloudflared tunnel list
+~/bin/carusel-update
 ~~~
+The updater uses git fetch (equivalent source synchronization to pull, but never overwrites a running directory), extracts release into its own directory, installs production Python dependencies, switches a current symlink, restarts systemd, checks both API and website. On failure it returns to the previous release.
 
-На headless Raspberry команда login выводит ссылку, которую можно открыть в браузере ноутбука. Из результата tunnel create возьмите UUID. В ~/.cloudflared/config.yml создайте:
-
-~~~yaml
-tunnel: UUID-ВАШЕГО-ТУННЕЛЯ
-credentials-file: /home/pi/.cloudflared/UUID-ВАШЕГО-ТУННЕЛЯ.json
-ingress:
-  - hostname: demo.example.com
-    service: http://127.0.0.1:18787
-  - service: http_status:404
-~~~
-
-Поменяйте pi, UUID и demo.example.com на реальные значения.
-
+Check status:
 ~~~bash
-cloudflared tunnel route dns carusel-staging demo.example.com
-cloudflared tunnel --config ~/.cloudflared/config.yml ingress validate
-sudo cloudflared --config /home/pi/.cloudflared/config.yml service install
-sudo systemctl enable --now cloudflared
+systemctl --user status carusel --no-pager
+journalctl --user -u carusel -n 80 --no-pager
+curl -fsS http://127.0.0.1:18787/api/v1/health
 ~~~
 
-Cloudflare поднимает внешний HTTPS; открывать TCP 18787 или перенаправлять порт на роутере **не нужно**. Для непубличного тестирования включите Cloudflare Access и разрешите доступ только вашим email-адресам. Без Access URL доступен другим людям, если они его узнают.
-
-Документация Cloudflare: https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/as-a-service/linux/
-
-## Если нет домена: ngrok вместо Cloudflare
-
-На бесплатном тарифе ngrok доступен один домен разработки, закреплённый за аккаунтом, с ограничениями по трафику. Установите ngrok для Raspberry Pi по https://ngrok.com/download/raspberry-pi и добавьте токен **на Raspberry**, не в GitHub:
-
+## Nginx
+First inspect existing active Nginx configuration:
 ~~~bash
-ngrok config add-authtoken YOUR_PRIVATE_TOKEN
-ngrok config check
-ngrok config edit
+sudo nginx -T | grep -E 'server_name|listen|proxy_pass|include'
 ~~~
-
-В конфигурации версии 3 сохраните agent.authtoken и добавьте:
-
-~~~yaml
-endpoints:
-  - name: carusel-staging
-    url: https://YOUR-ASSIGNED-DOMAIN.ngrok-free.app
-    upstream:
-      url: http://127.0.0.1:18787
+DO NOT overwrite existing /etc/nginx/nginx.conf or other server blocks. See docs/nginx-carusel.example.conf. A distinct hostname can route to the app:
+~~~nginx
+server {
+  listen 80;
+  server_name carusel.example.com;
+  location / {
+    proxy_pass http://127.0.0.1:18787;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
 ~~~
+If TLS terminates in Nginx, adapt this to an HTTPS virtual host. If Cloudflare Tunnel or ngrok already tunnels Nginx, route the new hostname to existing Nginx instead of creating a second tunnel. Check with sudo nginx -t and then sudo systemctl reload nginx.
 
-Используйте **свой** dev-домен из кабинета ngrok. После сохранения проверьте `ngrok start carusel-staging`, остановите команду Ctrl+C и установите постоянную службу:
+Prefer a separate subdomain, not /carusel/: the current React bundle uses root-relative paths and /api. For private staging, use Cloudflare Access or an authentication gate; this MVP has no login.
 
-~~~bash
-sudo ngrok service install --config /home/pi/.config/ngrok/ngrok.yml
-sudo ngrok service start
-~~~
-
-Если `ngrok config check` указал другой путь, используйте его вместо `/home/pi/.config/ngrok/ngrok.yml`. Не запускайте **два туннеля одновременно**, если нужен только один тестовый адрес. Адрес сайта будет держаться, пока работает Raspberry, её интернет и ngrok-агент.
-
-Документация: https://ngrok.com/download/raspberry-pi
-
-## Диагностика
-
-~~~bash
-ssh pi@raspberrypi.local 'systemctl --user is-active carusel'
-ssh pi@raspberrypi.local 'journalctl --user -u carusel -n 80 --no-pager'
-ssh pi@raspberrypi.local 'sudo systemctl status cloudflared --no-pager'
-~~~
-
-Если SSH не работает без пароля, настройте ключи локально (ssh-keygen, ssh-copy-id) и проверьте BatchMode=yes до деплоя. Если systemctl --user сообщает Failed to connect to bus, проверьте, что выполняете команды от обычного SSH-пользователя с активной login-сессией и что linger включён.
-
-Важно: это тестовый сервер, пока **без авторизации**. Нельзя размещать на публичном адресе личные данные/секреты или коммерчески использовать без дополнительного hardening, резервных копий и ограничений нагрузки.
+## Notes
+Git hooks only run on YOUR computer after you install them; GitHub connector pushes from ChatGPT do not run your local tests. Only running scripts/publish-pi.sh locally publishes a tested deployment. Compiled files belong solely to deploy/raspberry, not main. Do not merge deploy/raspberry into main. Old releases remain on disk for rollback and can be pruned manually later.

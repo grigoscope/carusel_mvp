@@ -9,7 +9,8 @@
 - Четыре темы оформления, смена порядка, дублирование, удаление.
 - Canvas рендерит PNG слайда размером 1080×1350 либо 1080×1080.
 - Черновик сохраняется в localStorage текущего браузера.
-- GitHub Actions: тесты backend и сборка frontend.
+- Локальный CI: pytest, проверка shell-скриптов и сборка React перед git push (GitHub Actions отключены).
+- Деплой на Raspberry Pi через SSH + rsync со статическим React и FastAPI на одном порту.
 
 ## Запуск API
 
@@ -47,12 +48,16 @@ POST /api/v1/carousels/generate
 
 Количество слайдов: 3–12. Когда тезисов меньше запрошенного, карусель короче, без выдуманных пунктов. Когда тезисов больше, чем мест, возвращается предупреждение о пропущенных.
 
-## Проверки
+## Локальные проверки и Raspberry Pi
 
 ~~~bash
-cd backend && python -m pytest -q
-cd ../frontend && npm install && npm run build
+bash scripts/install-hooks.sh
+bash scripts/local-ci.sh
+export PI_SSH_TARGET=pi@raspberrypi.local
+bash scripts/deploy-pi.sh
 ~~~
+
+Пример SSH-адреса замените на свой. Скрипт деплоя всегда сначала выполняет проверки на ноутбуке. Подробнее: [Настройка Raspberry Pi и Cloudflare Tunnel](docs/raspberry-pi.md).
 
 ## Структура
 
@@ -67,4 +72,4 @@ cd ../frontend && npm install && npm run build
 
 ZIP/PDF экспорт, улучшения дизайна, интеграция LLM, учётные записи и база проектов, платные тарифы. Пока нет пользователей, базы данных, облачного хранения и автопубликации. Черновик сохраняется только локально, не используйте его как единственную копию важных данных.
 
-Разработка: main для стабильных версий; отдельные feat/* и fix/* ветки, PR и проверки CI.
+Разработка: main для стабильных версий; отдельные feat/* и fix/* ветки, PR и локальные проверки (без GitHub Actions).

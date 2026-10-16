@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Run all project checks on the developer's computer, not GitHub Actions.
+set -Eeuo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+
+if ! command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
+  echo "Python 3 is required" >&2
+  exit 1
+fi
+if ! command -v npm >/dev/null 2>&1; then
+  echo "Node.js and npm are required" >&2
+  exit 1
+fi
+
+echo "==> Python dependencies / backend tests"
+if [[ ! -x "${ROOT}/backend/.venv/bin/python" ]]; then
+  "${PYTHON_BIN}" -m venv "${ROOT}/backend/.venv"
+fi
+"${ROOT}/backend/.venv/bin/python" -m pip install --disable-pip-version-check -r "${ROOT}/backend/requirements-dev.txt"
+(
+  cd "${ROOT}/backend"
+  .venv/bin/python -m pytest -q
+)
+
+echo "==> Frontend dependencies / TypeScript / production build"
+(
+  cd "${ROOT}/frontend"
+  if [[ -f package-lock.json ]]; then
+    npm ci --no-audit --no-fund
+  else
+    echo "Note: package-lock.json is not committed yet; npm install will resolve packages."
+    npm install --no-audit --no-fund
+  fi
+  npm run build
+)
+
+echo "==> All local CI checks passed"

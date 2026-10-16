@@ -1,0 +1,307 @@
+import { useEffect, useRef, useState } from "react";
+import { generateCarousel } from "./api";
+import { canvasDimensions, drawSlide, themes } from "./canvas";
+import type { Language, Platform, Slide, ThemeName } from "./types";
+
+const DEMO_TOPIC = "5 ошибок начинающего Python-разработчика";
+const DEMO_TEXT = [
+  "Только теория: Без небольших практических проектов знания быстро забываются.",
+  "Не читать traceback: Обычно причина ошибки понятна из последних строк.",
+  "Игнорировать Git: Даже для личного проекта история изменений полезна.",
+  "Копировать без понимания: Попробуйте переписать пример самостоятельно.",
+  "Браться за слишком большое: Лучше закончить один маленький проект."
+].join("\n");
+
+interface Draft {
+  topic: string;
+  source: string;
+  platform: Platform;
+  language: Language;
+  slideCount: number;
+  theme: ThemeName;
+  handle: string;
+  slides: Slide[];
+}
+
+const initialDraft: Draft = {
+  topic: DEMO_TOPIC,
+  source: DEMO_TEXT,
+  platform: "instagram_portrait",
+  language: "ru",
+  slideCount: 7,
+  theme: "midnight",
+  handle: "@your.handle",
+  slides: []
+};
+
+function loadDraft(): Draft {
+  try {
+    const saved = JSON.parse(localStorage.getItem("carusel_draft_v1") || "null") as Partial<Draft> | null;
+    if (!saved || !Array.isArray(saved.slides)) return initialDraft;
+    const safeSlides = saved.slides.filter((s): s is Slide =>
+      typeof s === "object" && s !== null && typeof s.id === "string" &&
+      typeof s.title === "string" && typeof s.body === "string" &&
+      typeof s.eyebrow === "string" && ["cover", "content", "closing"].includes(s.role)
+    ).slice(0, 30);
+    return {
+      topic: typeof saved.topic === "string" ? saved.topic.slice(0, 180) : initialDraft.topic,
+      source: typeof saved.source === "string" ? saved.source.slice(0, 10000) : initialDraft.source,
+      platform: ["instagram_portrait", "instagram_square", "linkedin"].includes(saved.platform || "")
+        ? saved.platform as Platform : initialDraft.platform,
+      language: saved.language === "en" ? "en" : "ru",
+      slideCount: Number.isInteger(saved.slideCount) && (saved.slideCount ?? 0) >= 3 && (saved.slideCount ?? 0) <= 12
+        ? saved.slideCount! : 7,
+      theme: Object.keys(themes).includes(saved.theme || "") ? saved.theme as ThemeName : "midnight",
+      handle: typeof saved.handle === "string" ? saved.handle.slice(0, 50) : initialDraft.handle,
+      slides: safeSlides.map((s, i) => ({ ...s, order: i + 1 }))
+    };
+  } catch {
+    return initialDraft;
+  }
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default function App() {
+  const [draft, setDraft] = useState<Draft>(loadDraft);
+  const [active, setActive] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const previewRef = useRef<HTMLCanvasElement>(null);
+  const { slides, topic, source, slideCount, platform, language, theme, handle } = draft;
+  const selected = slides[active];
+  const dimensions = canvasDimensions(platform);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("carusel_draft_v1", JSON.stringify(draft));
+    } catch {
+      // Storage may be disabled; the editor remains usable for this session.
+    }
+  }, [draft]);
+
+  useEffect(() => {
+    if (selected && previewRef.current) {
+      drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle);
+    }
+  }, [selected, platform, theme, active, slides.length, handle]);
+
+  function patch<K extends keyof Draft>(key: K, value: Draft[K]): void {
+    setDraft(old => ({ ...old, [key]: value }));
+  }
+
+  function updateSelected(field: "title" | "body" | "eyebrow", value: string): void {
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map((slide, index) => index === active ? { ...slide, [field]: value } : slide)
+    }));
+  }
+
+  function mutateSlides(next: Slide[], nextActive: number): void {
+    patch("slides", next.map((slide, index) => ({ ...slide, order: index + 1 })));
+    setActive(Math.max(0, Math.min(nextActive, next.length - 1)));
+  }
+
+  function move(direction: -1 | 1): void {
+    const target = active + direction;
+    if (target < 0 || target >= slides.length) return;
+    const next = [...slides];
+    [next[active], next[target]] = [next[target], next[active]];
+    mutateSlides(next, target);
+  }
+
+  function duplicate(): void {
+    if (!selected || slides.length >= 30) return;
+    const next = [...slides];
+    next.splice(active + 1, 0, { ...selected, id: crypto.randomUUID() });
+    mutateSlides(next, active + 1);
+  }
+
+  function remove(): void {
+    if (slides.length <= 1) return;
+    mutateSlides(slides.filter((_, i) => i !== active), active === 0 ? 0 : active - 1);
+  }
+
+  async function runGeneration(): Promise<void> {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await generateCarousel({
+        topic, source_text: source, slide_count: slideCount, platform, language
+      });
+      setDraft(old => ({ ...old, slides: response.slides }));
+      setActive(0);
+      setNotice(response.warnings.join(" ") || "Карусель собрана. Теперь можно править карточки справа.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Неизвестная ошибка генерации");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function exportPng(): void {
+    if (!selected) return;
+    const canvas = document.createElement("canvas");
+    drawSlide(canvas, selected, platform, theme, active, slides.length, handle);
+    canvas.toBlob(blob => {
+      if (!blob) {
+        setError("Не удалось экспортировать PNG");
+        return;
+      }
+      downloadBlob(blob, `swipelab-slide-${String(active + 1).padStart(2, "0")}.png`);
+    }, "image/png");
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">S</div>
+          <div><div className="brand-title">Swipe<span>Lab</span></div><div className="brand-subtitle">CARUSEL MVP · СТУДИЯ КАРУСЕЛЕЙ</div></div>
+        </div>
+        <div className="header-right">
+          <span className="version">Локальный черновик · v0.1</span>
+          <button className="btn" onClick={exportPng} disabled={!selected}>↓ PNG слайда</button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <aside className="panel sidebar">
+          <div className="section">
+            <div className="section-title"><span>01</span> Содержание</div>
+            <label htmlFor="topic">Тема карусели</label>
+            <textarea id="topic" rows={2} maxLength={180} value={topic}
+              onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
+            <label htmlFor="source">Тезисы (по одному на строку)</label>
+            <textarea id="source" rows={9} maxLength={10000} value={source}
+              onChange={e => patch("source", e.target.value)} placeholder="Заголовок: пояснение" />
+            <p className="help">Это генератор структуры, не ИИ. Он не добавляет выдуманные факты.</p>
+            <div className="two-cols">
+              <div>
+                <label htmlFor="platform">Площадка</label>
+                <select id="platform" value={platform} onChange={e => patch("platform", e.target.value as Platform)}>
+                  <option value="instagram_portrait">Instagram 4:5</option>
+                  <option value="instagram_square">Instagram 1:1</option>
+                  <option value="linkedin">LinkedIn 4:5</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="language">Язык карточек</label>
+                <select id="language" value={language} onChange={e => patch("language", e.target.value as Language)}>
+                  <option value="ru">Русский</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
+            </div>
+            <label htmlFor="slideCount">Слайдов: {slideCount}</label>
+            <input id="slideCount" type="range" min={3} max={12} value={slideCount}
+              onChange={e => patch("slideCount", Number(e.target.value))} />
+            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy}>
+              {busy ? "Собираем..." : "✦ Собрать карусель"}
+            </button>
+          </div>
+
+          <div className="section">
+            <div className="section-title"><span>02</span> Визуальный стиль</div>
+            <div className="theme-grid">
+              {(Object.keys(themes) as ThemeName[]).map(name => (
+                <button key={name} aria-pressed={theme === name}
+                  className={`theme-button ${theme === name ? "chosen" : ""}`}
+                  onClick={() => patch("theme", name)}>
+                  <span className="theme-sample" style={{
+                    background: themes[name].background, color: themes[name].foreground
+                  }}>Aa<span style={{ background: themes[name].accent }} /></span>
+                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial" } as Record<ThemeName, string>)[name]}</strong>
+                </button>
+              ))}
+            </div>
+            <label htmlFor="handle">Подпись / аккаунт</label>
+            <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
+            <p className="help">Цвета и подпись меняются сразу на всех карточках.</p>
+          </div>
+        </aside>
+
+        <main className="preview-area">
+          <div className="preview-heading">
+            <div><div className="kicker">LIVE PREVIEW</div><h1>Редактор каруселей</h1></div>
+            <div className="preview-counter">{slides.length ? `${active + 1} / ${slides.length}` : "Нет слайдов"}</div>
+          </div>
+          {error && <div className="message message-error" role="alert">{error}</div>}
+          {notice && <div className="message" role="status">{notice}</div>}
+          <div className="stage">
+            {selected ? (
+              <>
+                <button className="nav-button" aria-label="Предыдущий слайд" disabled={active === 0}
+                  onClick={() => setActive(i => i - 1)}>‹</button>
+                <canvas ref={previewRef} width={dimensions.width} height={dimensions.height}
+                  className="preview-canvas" aria-label="Предпросмотр карточки" />
+                <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
+                  onClick={() => setActive(i => i + 1)}>›</button>
+              </>
+            ) : (
+              <div className="empty-state">
+                <div className="empty-icon">✦</div>
+                <h2>От идеи до готовой карусели</h2>
+                <p>Тезисы уже заполнены для примера. Нажмите «Собрать карусель», чтобы начать.</p>
+              </div>
+            )}
+          </div>
+          {!!slides.length && (
+            <div className="filmstrip">
+              {slides.map((slide, index) => (
+                <button key={slide.id} className={`mini-slide ${index === active ? "active" : ""}`}
+                  onClick={() => setActive(index)}>
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <strong>{slide.title || "Без названия"}</strong>
+                </button>
+              ))}
+            </div>
+          )}
+        </main>
+
+        <aside className="panel inspector">
+          <div className="section-title"><span>03</span> Редактирование</div>
+          {selected ? (
+            <>
+              <div className="inspector-badge">{selected.role === "cover" ? "ОБЛОЖКА" :
+                selected.role === "closing" ? "ЗАКЛЮЧЕНИЕ" : "СОДЕРЖАНИЕ"}</div>
+              <label htmlFor="eyebrow">Надпись над заголовком</label>
+              <input id="eyebrow" maxLength={100} value={selected.eyebrow}
+                onChange={e => updateSelected("eyebrow", e.target.value)} />
+              <label htmlFor="slideTitle">Заголовок</label>
+              <textarea id="slideTitle" rows={4} maxLength={250} value={selected.title}
+                onChange={e => updateSelected("title", e.target.value)} />
+              <label htmlFor="slideBody">Основной текст</label>
+              <textarea id="slideBody" rows={8} maxLength={1100} value={selected.body}
+                onChange={e => updateSelected("body", e.target.value)} />
+              <div className="inspector-buttons">
+                <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>
+                <button className="btn" onClick={duplicate} disabled={slides.length >= 30}>Копия</button>
+                <button className="btn" onClick={() => move(1)} disabled={active === slides.length - 1} title="Сдвинуть правее">→</button>
+                <button className="btn btn-danger" onClick={remove} disabled={slides.length <= 1}>Удалить</button>
+              </div>
+              <div className="info-block">
+                <strong>Экспорт без сюрпризов</strong>
+                <p>Предпросмотр и PNG рисуются одним Canvas-рендерером, поэтому оформление совпадает.</p>
+                <p>{dimensions.width} × {dimensions.height} px</p>
+              </div>
+            </>
+          ) : (
+            <div className="inspector-empty">Сначала соберите карусель. Здесь появится редактор каждого слайда.</div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

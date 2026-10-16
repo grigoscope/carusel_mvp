@@ -1,0 +1,1 @@
+"""Carusel MVP backend package."""

@@ -10,7 +10,7 @@
 - Canvas рендерит PNG слайда размером 1080×1350 либо 1080×1080.
 - Черновик сохраняется в localStorage текущего браузера.
 - Локальный CI: pytest, проверка shell-скриптов и сборка React перед git push (GitHub Actions отключены).
-- Деплой на Raspberry Pi через SSH + rsync со статическим React и FastAPI на одном порту.
+- Raspberry Pi через существующий Nginx: локальная сборка публикуется в GitHub deploy/raspberry, а Raspberry скачивает готовый релиз одной командой и перезапускает systemd.
 
 ## Запуск API
 
@@ -48,16 +48,26 @@ POST /api/v1/carousels/generate
 
 Количество слайдов: 3–12. Когда тезисов меньше запрошенного, карусель короче, без выдуманных пунктов. Когда тезисов больше, чем мест, возвращается предупреждение о пропущенных.
 
-## Локальные проверки и Raspberry Pi
+## Локальные проверки и публикация для Raspberry Pi
+
+После слияния изменений в main **на своём ноутбуке**:
 
 ~~~bash
+git switch main
+git pull --ff-only origin main
 bash scripts/install-hooks.sh
-bash scripts/local-ci.sh
-export PI_SSH_TARGET=pi@raspberrypi.local
-bash scripts/deploy-pi.sh
+bash scripts/publish-pi.sh
 ~~~
 
-Пример SSH-адреса замените на свой. Скрипт деплоя всегда сначала выполняет проверки на ноутбуке. Подробнее: [Настройка Raspberry Pi и Cloudflare Tunnel](docs/raspberry-pi.md).
+Скрипт запускает локальные тесты, собирает React и публикует готовые файлы в ветку deploy/raspberry. GitHub Actions для сборки не нужны.
+
+На Raspberry Pi после одноразовой настройки:
+
+~~~bash
+~/bin/carusel-update
+~~~
+
+Сервис работает через systemd на 127.0.0.1:18787, а Nginx может проксировать запросы к нему. Существующую настройку Nginx нужно проверить до изменения: [Полная инструкция по Raspberry Pi и Nginx](docs/raspberry-pi.md).
 
 ## Структура
 

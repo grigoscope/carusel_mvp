@@ -20,6 +20,10 @@ SHA="$(git -C "$SOURCE" rev-parse FETCH_HEAD)"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit SHA" >&2; exit 1; }
 RELEASE="$RELEASES/$SHA"
 
+if [[ -d "$RELEASE" && ! -f "$RELEASE/.ready" ]]; then
+  echo "Incomplete release directory detected: $RELEASE (manual inspection needed)" >&2
+  exit 1
+fi
 if [[ ! -d "$RELEASE" ]]; then
   STAGING="$(mktemp -d "$RELEASES/.staging.XXXXXXXX")"
   trap 'rm -rf "$STAGING"' EXIT
@@ -27,9 +31,12 @@ if [[ ! -d "$RELEASE" ]]; then
   [[ -f "$STAGING/backend/requirements.txt" && -f "$STAGING/frontend/dist/index.html" ]] || {
     echo "Incomplete release bundle" >&2; exit 1;
   }
-  python3 -m venv "$STAGING/.venv"
-  "$STAGING/.venv/bin/python" -m pip install --disable-pip-version-check -r "$STAGING/backend/requirements.txt"
+  # Build the venv at its FINAL path; relocating a venv after pip install is unsafe.
   mv "$STAGING" "$RELEASE"
+  trap 'if [[ -d "$RELEASE" && ! -f "$RELEASE/.ready" ]]; then rm -rf "$RELEASE"; fi' EXIT
+  python3 -m venv "$RELEASE/.venv"
+  "$RELEASE/.venv/bin/python" -m pip install --disable-pip-version-check -r "$RELEASE/backend/requirements.txt"
+  touch "$RELEASE/.ready"
   trap - EXIT
 fi
 

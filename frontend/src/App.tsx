@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, themes } from "./canvas";
+import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import type { Language, Platform, Slide, ThemeName } from "./types";
 
 const DEMO_TOPIC = "5 ошибок начинающего Python-разработчика";
@@ -68,13 +69,15 @@ function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 export default function App() {
   const [draft, setDraft] = useState<Draft>(loadDraft);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
+  const [exportProgress, setExportProgress] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -133,6 +136,7 @@ export default function App() {
   }
 
   async function runGeneration(): Promise<void> {
+    if (exportBusy) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -150,17 +154,52 @@ export default function App() {
     }
   }
 
-  function exportPng(): void {
-    if (!selected) return;
-    const canvas = document.createElement("canvas");
-    drawSlide(canvas, selected, platform, theme, active, slides.length, handle);
-    canvas.toBlob(blob => {
-      if (!blob) {
-        setError("Не удалось экспортировать PNG");
-        return;
+  async function exportPng(): Promise<void> {
+    if (!selected || exportBusy || busy) return;
+    setError("");
+    try {
+      const canvas = document.createElement("canvas");
+      drawSlide(canvas, selected, platform, theme, active, slides.length, handle);
+      const blob = await canvasToBlob(canvas, "image/png");
+      downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Ошибка экспорта PNG");
+    }
+  }
+
+  async function exportAll(format: "zip" | "pdf"): Promise<void> {
+    if (!slides.length || exportBusy || busy) return;
+    setExportBusy(format);
+    setExportProgress("Подготовка экспорта...");
+    setError("");
+    setNotice("");
+    try {
+      const images: Uint8Array[] = [];
+      for (let index = 0; index < slides.length; index++) {
+        setExportProgress("Готовим слайды: " + (index + 1) + " / " + slides.length);
+        const canvas = document.createElement("canvas");
+        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle);
+        const blob = await canvasToBlob(canvas, format === "zip" ? "image/png" : "image/jpeg");
+        images.push(new Uint8Array(await blob.arrayBuffer()));
+        canvas.width = 0;
+        canvas.height = 0;
       }
-      downloadBlob(blob, `swipelab-slide-${String(active + 1).padStart(2, "0")}.png`);
-    }, "image/png");
+      const name = safeFilename(topic);
+      if (format === "zip") {
+        const archive = makeZip(images.map((data, index) => ({
+          name: "slide-" + String(index + 1).padStart(2, "0") + ".png", data
+        })));
+        downloadBlob(archive, name + "-slides.zip");
+      } else {
+        downloadBlob(makePdf(images, dimensions.width, dimensions.height), name + ".pdf");
+      }
+      setNotice("Готово: " + slides.length + " слайдов в " + format.toUpperCase() + ".");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось подготовить файл");
+    } finally {
+      setExportProgress("");
+      setExportBusy(null);
+    }
   }
 
   return (
@@ -172,11 +211,11 @@ export default function App() {
         </div>
         <div className="header-right">
           <span className="version">Локальный черновик · v0.1</span>
-          <button className="btn" onClick={exportPng} disabled={!selected}>↓ PNG слайда</button>
+          <button className="btn" onClick={exportPng} disabled={!selected || busy || !!exportBusy}>↓ PNG слайда</button>
         </div>
       </header>
 
-      <div className="workspace">
+      <div className={"workspace " + (slides.length ? "has-slides" : "no-slides")}>
         <aside className="panel sidebar">
           <div className="section">
             <div className="section-title"><span>01</span> Содержание</div>
@@ -207,7 +246,7 @@ export default function App() {
             <label htmlFor="slideCount">Слайдов: {slideCount}</label>
             <input id="slideCount" type="range" min={3} max={12} value={slideCount}
               onChange={e => patch("slideCount", Number(e.target.value))} />
-            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy}>
+            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy || !!exportBusy}>
               {busy ? "Собираем..." : "✦ Собрать карусель"}
             </button>
           </div>
@@ -266,6 +305,23 @@ export default function App() {
                   <strong>{slide.title || "Без названия"}</strong>
                 </button>
               ))}
+            </div>
+          )}
+          {!!slides.length && (
+            <div className="export-toolbar" aria-label="Скачать карусель">
+              <div className="export-toolbar-copy">
+                <strong>Вся карусель одним файлом</strong>
+                <span>{exportProgress || "PNG для Instagram · PDF для просмотра и отправки"}</span>
+              </div>
+              <div className="export-toolbar-actions">
+                <button className="btn" disabled={busy || !!exportBusy} onClick={() => void exportAll("zip")}>
+                  {exportBusy === "zip" ? "Собираем ZIP..." : "↓ Все PNG · ZIP"}
+                </button>
+                <button className="btn btn-primary" disabled={busy || !!exportBusy}
+                  onClick={() => void exportAll("pdf")}>
+                  {exportBusy === "pdf" ? "Собираем PDF..." : "↓ PDF"}
+                </button>
+              </div>
             </div>
           )}
         </main>

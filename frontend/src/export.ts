@@ -10,6 +10,17 @@ export interface ArchiveFile {
 
 const encoder = new TextEncoder();
 
+/**
+ * BlobPart requires bytes backed by a regular ArrayBuffer.
+ * TypeScript 5.9 correctly flags Uint8Array<ArrayBufferLike> because it may
+ * reference SharedArrayBuffer; make an owned copy of exactly the view's bytes.
+ */
+function ownedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 function put16(view: DataView, offset: number, value: number): void {
   view.setUint16(offset, value, true);
 }
@@ -52,7 +63,7 @@ export function makeZip(files: ArchiveFile[]): Blob {
     put32(local, 22, size);
     put16(local, 26, name.length);
     header.set(name, 30);
-    chunks.push(header, file.data);
+    chunks.push(ownedArrayBuffer(header), ownedArrayBuffer(file.data));
 
     const directory = new Uint8Array(46 + name.length);
     const record = new DataView(directory.buffer);
@@ -73,7 +84,7 @@ export function makeZip(files: ArchiveFile[]): Blob {
   }
   const centralStart = offset;
   for (const directory of central) {
-    chunks.push(directory);
+    chunks.push(ownedArrayBuffer(directory));
     offset += directory.byteLength;
   }
   if (offset > 0xffffffff) throw new Error("ZIP превышает ограничение 4 ГБ");
@@ -85,7 +96,7 @@ export function makeZip(files: ArchiveFile[]): Blob {
   put16(eocd, 10, files.length);
   put32(eocd, 12, offset - centralStart);
   put32(eocd, 16, centralStart);
-  chunks.push(end);
+  chunks.push(ownedArrayBuffer(end));
   return new Blob(chunks, { type: "application/zip" });
 }
 
@@ -99,7 +110,7 @@ export function makePdf(jpegs: Uint8Array[], width: number, height: number): Blo
   let length = 0;
   const push = (value: string | Uint8Array): void => {
     const data = typeof value === "string" ? encoder.encode(value) : value;
-    chunks.push(data);
+    chunks.push(ownedArrayBuffer(data));
     length += data.byteLength;
   };
   const object = (number: number, body: string): void => {

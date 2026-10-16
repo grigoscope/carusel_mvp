@@ -31,22 +31,22 @@ elif [[ -e "${CURRENT}" ]]; then
   exit 1
 fi
 
-ln -s "${RELEASE}" "${BASE}/.current-next"
+ln -sfn "${RELEASE}" "${BASE}/.current-next"
 mv -Tf "${BASE}/.current-next" "${CURRENT}"
 echo "Restarting Carusel user service"
-systemctl --user restart carusel.service
-
-for attempt in {1..20}; do
-  if curl -fsS --max-time 2 "http://127.0.0.1:18787/api/v1/health" 2>/dev/null | grep -q '"status":"ok"'; then
-    echo "Deployment successful: ${RELEASE_ID}"
-    exit 0
-  fi
-  sleep 1
-done
+if systemctl --user restart carusel.service; then
+  for attempt in {1..20}; do
+    if curl -fsS --max-time 2 "http://127.0.0.1:18787/api/v1/health" 2>/dev/null | grep -q '"status":"ok"'; then
+      echo "Deployment successful: ${RELEASE_ID}"
+      exit 0
+    fi
+    sleep 1
+  done
+fi
 
 echo "Health check failed. Rolling back." >&2
 if [[ -n "${PREVIOUS}" ]]; then
-  ln -s "${PREVIOUS}" "${BASE}/.current-rollback"
+  ln -sfn "${PREVIOUS}" "${BASE}/.current-rollback"
   mv -Tf "${BASE}/.current-rollback" "${CURRENT}"
 else
   rm -f "${CURRENT}"

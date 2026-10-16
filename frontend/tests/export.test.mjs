@@ -37,6 +37,16 @@ test("ZIP archive contains correctly named sequential entries and directory", as
   assert.ok(view.getUint32(end + 12, true) > 0);
 });
 
+test("ZIP copies only the bytes of a shared, offset-backed view", async () => {
+  const buffer = new SharedArrayBuffer(16);
+  const view = new Uint8Array(buffer, 5, 3);
+  view.set([42, 43, 44]);
+  const blob = makeZip([{ name: "part.bin", data: view }]);
+  const archive = new Uint8Array(await blob.arrayBuffer());
+  const dataStart = 30 + "part.bin".length;
+  assert.deepEqual([...archive.subarray(dataStart, dataStart + 3)], [42, 43, 44]);
+});
+
 test("PDF exports as a multipage PDF with sequential image objects", async () => {
   // Tests PDF object/xref structure, not JPEG decoding (browser provides real JPEGs).
   const jpeg = new Uint8Array([255, 216, 255, 217]);

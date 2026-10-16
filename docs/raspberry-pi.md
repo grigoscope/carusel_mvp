@@ -15,7 +15,8 @@
 После клонирования проекта на ноутбуке:
 
 ~~~bash
-ssh pi@raspberrypi.local 'bash -s' < scripts/pi/bootstrap.sh
+scp scripts/pi/bootstrap.sh pi@raspberrypi.local:~/carusel-bootstrap.sh
+ssh -t pi@raspberrypi.local 'bash ~/carusel-bootstrap.sh'
 ~~~
 
 Замените pi@raspberrypi.local на свой рабочий SSH-адрес (можно Tailscale IP или DNS-имя). Скрипт установит Python/rsync/curl, включит linger и создаст сервис systemd пользователя. Пароли, ключи SSH и токены в репозиторий не добавлять.
@@ -59,8 +60,17 @@ ssh pi@raspberrypi.local 'curl -fsS http://127.0.0.1:18787/api/v1/health'
 
 Для постоянного удобного адреса нужен домен, DNS которого обслуживает Cloudflare. Если домена нет, используйте ngrok с выделяемым dev-доменом (см. официальный сайт).
 
-На Raspberry установите cloudflared по официальной инструкции:
-https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/
+На Raspberry установите cloudflared из официального APT-репозитория (поддерживаемый Debian/Ubuntu):
+
+~~~bash
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt-get update
+sudo apt-get install -y cloudflared
+~~~
+
+Для другой архитектуры Raspberry проверьте пакет на странице https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/
 
 ~~~bash
 cloudflared tunnel login

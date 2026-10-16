@@ -14,6 +14,11 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "==> Checking deployment scripts syntax"
+while IFS= read -r -d '' file; do
+  bash -n "${file}"
+done < <(find "${ROOT}/scripts" "${ROOT}/.githooks" -type f \( -name '*.sh' -o -name 'pre-push' \) -print0)
+
 echo "==> Python dependencies / backend tests"
 if [[ ! -x "${ROOT}/backend/.venv/bin/python" ]]; then
   "${PYTHON_BIN}" -m venv "${ROOT}/backend/.venv"

@@ -102,6 +102,37 @@ Cloudflare поднимает внешний HTTPS; открывать TCP 18787
 
 Документация Cloudflare: https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/as-a-service/linux/
 
+## Если нет домена: ngrok вместо Cloudflare
+
+На бесплатном тарифе ngrok доступен один домен разработки, закреплённый за аккаунтом, с ограничениями по трафику. Установите ngrok для Raspberry Pi по https://ngrok.com/download/raspberry-pi и добавьте токен **на Raspberry**, не в GitHub:
+
+~~~bash
+ngrok config add-authtoken YOUR_PRIVATE_TOKEN
+ngrok config check
+ngrok config edit
+~~~
+
+В конфигурации версии 3 сохраните agent.authtoken и добавьте:
+
+~~~yaml
+endpoints:
+  - name: carusel-staging
+    url: https://YOUR-ASSIGNED-DOMAIN.ngrok-free.app
+    upstream:
+      url: http://127.0.0.1:18787
+~~~
+
+Используйте **свой** dev-домен из кабинета ngrok. После сохранения проверьте `ngrok start carusel-staging`, остановите команду Ctrl+C и установите постоянную службу:
+
+~~~bash
+sudo ngrok service install --config /home/pi/.config/ngrok/ngrok.yml
+sudo ngrok service start
+~~~
+
+Если `ngrok config check` указал другой путь, используйте его вместо `/home/pi/.config/ngrok/ngrok.yml`. Не запускайте **два туннеля одновременно**, если нужен только один тестовый адрес. Адрес сайта будет держаться, пока работает Raspberry, её интернет и ngrok-агент.
+
+Документация: https://ngrok.com/download/raspberry-pi
+
 ## Диагностика
 
 ~~~bash

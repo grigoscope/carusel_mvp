@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { canProceed, createProject, emptyDraft, persistProjects, readProjects, sanitizeDraft } from "../.tmp-tests/projectStore.js";
+
+const saved = new Map();
+globalThis.localStorage = {
+  getItem: key => saved.has(key) ? saved.get(key) : null,
+  setItem: (key, value) => { saved.set(key, value); },
+  removeItem: key => saved.delete(key)
+};
+
+test("empty project starts at the idea step with no fabricated slides", () => {
+  const project = createProject();
+  assert.match(project.id, /^[0-9a-f-]{36}$/);
+  assert.equal(project.draft.slides.length, 0);
+  assert.equal(project.draft.topic, "");
+  assert.equal(canProceed(project.draft), false);
+});
+
+test("idea requires topic and meaningful description", () => {
+  const draft = emptyDraft();
+  draft.topic = "Про IT";
+  draft.source = "Как проходит мой рабочий день";
+  assert.equal(canProceed(draft), true);
+  draft.topic = "X";
+  assert.equal(canProceed(draft), false);
+});
+
+test("projects persist independently across reloads", () => {
+  saved.clear();
+  const first = createProject();
+  first.draft.topic = "Первый проект";
+  const second = createProject();
+  second.draft.topic = "Второй проект";
+  assert.equal(persistProjects([first, second]), true);
+  const projects = readProjects();
+  assert.equal(projects.length, 2);
+  assert.notEqual(projects[0].id, projects[1].id);
+  assert.deepEqual(projects.map(x => x.draft.topic), ["Первый проект", "Второй проект"]);
+});
+
+test("old single draft migrates without losing uploaded picture or gradient theme", () => {
+  saved.clear();
+  const image = "data:image/jpeg;base64,AAAA";
+  saved.set("carusel_draft_v1", JSON.stringify({
+    topic: "Мой черновик", source: "Описание готового старого проекта",
+    theme: "aurora", slides: [
+      { id: "one", title: "Текст", body: "Подпись", eyebrow: "ИДЕЯ", role: "cover", image, imageMode: "background" }
+    ]
+  }));
+  const migrated = readProjects();
+  assert.equal(migrated.length, 1);
+  assert.equal(migrated[0].draft.theme, "aurora");
+  assert.equal(migrated[0].draft.slides[0].image, image);
+  assert.equal(migrated[0].draft.slides[0].imageMode, "background");
+  assert.equal(migrated[0].draft.topic, "Мой черновик");
+});
+
+test("untrusted stored drafts are validated and sizes bounded", () => {
+  const cleaned = sanitizeDraft({
+    theme: "not-a-theme", topic: "A".repeat(500),
+    slideCount: 500, slides: [null, {}, { id: "1", role: "cover", title: "ok", body: "ok", eyebrow: "ok", image: "https://unsafe.example/file.jpg" }]
+  });
+  assert.equal(cleaned.theme, "latte");
+  assert.equal(cleaned.slideCount, 7);
+  assert.equal(cleaned.topic.length, 180);
+  assert.equal(cleaned.slides.length, 1);
+  assert.equal(cleaned.slides[0].image, undefined);
+});
+
+test("quota errors are surfaced, not silently treated as successful storage", () => {
+  const original = globalThis.localStorage;
+  globalThis.localStorage = { setItem: () => { throw new Error("QuotaExceededError"); }, getItem: () => null };
+  try { assert.equal(persistProjects([createProject()]), false); }
+  finally { globalThis.localStorage = original; }
+});

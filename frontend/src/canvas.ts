@@ -5,13 +5,30 @@ export interface Palette {
   foreground: string;
   muted: string;
   accent: string;
+  gradient?: { from: string; to: string };
+  frame?: boolean;
 }
 
 export const themes: Record<ThemeName, Palette> = {
   midnight: { background: "#161527", foreground: "#f6f1ff", muted: "#b3afca", accent: "#c5adff" },
   paper: { background: "#f4efe6", foreground: "#201f1c", muted: "#777067", accent: "#dd654c" },
   electric: { background: "#c1fa66", foreground: "#1b2b23", muted: "#46624f", accent: "#244aa4" },
-  editorial: { background: "#753f55", foreground: "#fff1e3", muted: "#efc8b4", accent: "#ffc59b" }
+  editorial: { background: "#753f55", foreground: "#fff1e3", muted: "#efc8b4", accent: "#ffc59b" },
+  latte: { background: "#e9d0b2", foreground: "#51362b", muted: "#775b4c", accent: "#9c654a" },
+  clay: { background: "#f6e8d5", foreground: "#654035", muted: "#9d7460", accent: "#bb7658", frame: true },
+  sage: { background: "#e2e9d9", foreground: "#31493e", muted: "#617464", accent: "#829b78", frame: true },
+  sunset: {
+    background: "#eeb77f", foreground: "#392c37", muted: "#533940", accent: "#ffead7",
+    gradient: { from: "#f7d49b", to: "#c17c83" }
+  },
+  ocean: {
+    background: "#174d64", foreground: "#fff8eb", muted: "#c0d9dc", accent: "#f0c59c",
+    gradient: { from: "#14808a", to: "#132948" }
+  },
+  aurora: {
+    background: "#523c75", foreground: "#fff8f3", muted: "#e4d7eb", accent: "#ffd1ba",
+    gradient: { from: "#392d6a", to: "#b56591" }
+  }
 };
 
 export function canvasDimensions(platform: Platform) {
@@ -75,6 +92,24 @@ function drawText(
   return y;
 }
 
+/** Fill a rectangle without stretching a user-provided illustration. */
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D, image: HTMLImageElement,
+  x: number, y: number, width: number, height: number
+): void {
+  const sourceWidth = image.naturalWidth;
+  const sourceHeight = image.naturalHeight;
+  if (!sourceWidth || !sourceHeight) return;
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const croppedWidth = width / scale;
+  const croppedHeight = height / scale;
+  ctx.drawImage(
+    image,
+    (sourceWidth - croppedWidth) / 2, (sourceHeight - croppedHeight) / 2,
+    croppedWidth, croppedHeight, x, y, width, height
+  );
+}
+
 export function drawSlide(
   canvas: HTMLCanvasElement,
   slide: Slide,
@@ -82,7 +117,8 @@ export function drawSlide(
   theme: ThemeName,
   index: number,
   total: number,
-  handle: string
+  handle: string,
+  illustration?: HTMLImageElement
 ): void {
   const { width, height } = canvasDimensions(platform);
   canvas.width = width;
@@ -92,8 +128,28 @@ export function drawSlide(
   const p = themes[theme];
   const pad = 94;
   const usable = width - pad * 2;
-  ctx.fillStyle = p.background;
+  if (p.gradient) {
+    const background = ctx.createLinearGradient(0, 0, width, height);
+    background.addColorStop(0, p.gradient.from);
+    background.addColorStop(1, p.gradient.to);
+    ctx.fillStyle = background;
+  } else {
+    ctx.fillStyle = p.background;
+  }
   ctx.fillRect(0, 0, width, height);
+  if (illustration && slide.imageMode === "background") {
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    drawCoverImage(ctx, illustration, 0, 0, width, height);
+    ctx.restore();
+  }
+  if (p.frame) {
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.47;
+    ctx.strokeRect(39, 39, width - 78, height - 78);
+    ctx.globalAlpha = 1;
+  }
   ctx.globalAlpha = 0.1;
   ctx.strokeStyle = p.accent;
   ctx.lineWidth = 2;
@@ -133,7 +189,23 @@ export function drawSlide(
   ctx.fillStyle = p.muted;
   const bodyTop = titleEnd + 80;
   const availableLines = Math.max(1, Math.floor((height - 210 - bodyTop) / 43));
-  drawText(ctx, slide.body, pad, bodyTop, usable, 32, 43, availableLines, 400);
+  const hasInsetImage = !!illustration && slide.imageMode !== "background";
+  const bodyWidth = hasInsetImage ? usable - 340 : usable;
+  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, 32, 43, availableLines, 400);
+  if (hasInsetImage && illustration) {
+    const x = width - pad - 310;
+    const y = Math.max(bodyTop - 24, height * 0.50);
+    const imageHeight = Math.max(120, Math.min(300, height - 175 - y));
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, 310, imageHeight, 24);
+    ctx.clip();
+    drawCoverImage(ctx, illustration, x, y, 310, imageHeight);
+    ctx.restore();
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(x, y, 310, imageHeight);
+  }
 
   ctx.strokeStyle = p.muted;
   ctx.globalAlpha = 0.32;

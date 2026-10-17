@@ -56,7 +56,7 @@ export default function App() {
   const selected = slides[active];
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
   const displayRatio = dimensions.width / dimensions.height;
-  const imageForBounds = artworkMetrics?.src === selected?.image
+  const imageForBounds = artworkMetrics && selected?.image && artworkMetrics.src === selected.image
     ? { naturalWidth: artworkMetrics.width, naturalHeight: artworkMetrics.height } : undefined;
   const picture = selected?.image && selected.imageMode !== "background"
     ? illustrationBounds(selected, dimensions.width, dimensions.height, imageForBounds)

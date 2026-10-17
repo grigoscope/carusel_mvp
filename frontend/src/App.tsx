@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, illustrationBounds, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
@@ -268,7 +268,7 @@ export default function App() {
     }));
   }
 
-  function pointerLocation(event: React.PointerEvent<HTMLCanvasElement>) {
+  function pointerLocation(event: ReactPointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
       x: (event.clientX - rect.left) * dimensions.width / rect.width,
@@ -276,7 +276,7 @@ export default function App() {
     };
   }
 
-  function startPictureDrag(event: React.PointerEvent<HTMLCanvasElement>): void {
+  function startPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
     if (!selected?.image || selected.imageMode === "background" || !loadedArtworkRef.current) return;
     const point = pointerLocation(event);
     const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
@@ -291,7 +291,7 @@ export default function App() {
     event.preventDefault();
   }
 
-  function dragPicture(event: React.PointerEvent<HTMLCanvasElement>): void {
+  function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
     const drag = draggingRef.current;
     if (!drag || drag.pointerId !== event.pointerId || !selected || !loadedArtworkRef.current) return;
     const point = pointerLocation(event);
@@ -305,7 +305,7 @@ export default function App() {
     }));
   }
 
-  function endPictureDrag(event: React.PointerEvent<HTMLCanvasElement>): void {
+  function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
     if (draggingRef.current?.pointerId !== event.pointerId) return;
     draggingRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {

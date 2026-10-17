@@ -30,11 +30,25 @@ export async function optimizeImageFile(file: File): Promise<string> {
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas недоступен");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL("image/jpeg", 0.82);
-    if (!data.startsWith("data:image/jpeg;") || data.length > MAX_STORED_CHARS) {
+    // Keep transparency in pasted PNG/WEBP stickers instead of destroying it
+    // by converting every image to JPEG. Opaque pictures still use compact JPG.
+    let transparent = false;
+    if (file.type !== "image/jpeg") {
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] < 255) { transparent = true; break; }
+      }
+    }
+    if (!transparent) {
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    const data = canvas.toDataURL(transparent ? "image/png" : "image/jpeg", 0.82);
+    if (!data.startsWith(transparent ? "data:image/png;" : "data:image/jpeg;") ||
+        data.length > MAX_STORED_CHARS) {
       throw new Error("Изображение слишком большое для локального черновика");
     }
     canvas.width = 0;

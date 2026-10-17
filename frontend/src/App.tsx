@@ -78,6 +78,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -92,6 +94,22 @@ export default function App() {
       // Storage may be disabled; the editor remains usable for this session.
     }
   }, [draft]);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    function closeOnPointer(event: PointerEvent): void {
+      if (!exportMenuRef.current?.contains(event.target as Node)) setExportOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent): void {
+      if (event.key === "Escape") setExportOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOnPointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnPointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [exportOpen]);
 
   useEffect(() => {
     if (selected && previewRef.current) {
@@ -156,6 +174,7 @@ export default function App() {
 
   async function exportPng(): Promise<void> {
     if (!selected || exportBusy || busy) return;
+    setExportOpen(false);
     setError("");
     try {
       const canvas = document.createElement("canvas");
@@ -169,6 +188,7 @@ export default function App() {
 
   async function exportAll(format: "zip" | "pdf"): Promise<void> {
     if (!slides.length || exportBusy || busy) return;
+    setExportOpen(false);
     setExportBusy(format);
     setExportProgress("Подготовка экспорта...");
     setError("");
@@ -205,27 +225,64 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">S</div>
-          <div><div className="brand-title">Swipe<span>Lab</span></div><div className="brand-subtitle">CARUSEL MVP · СТУДИЯ КАРУСЕЛЕЙ</div></div>
+        <div className="brand" aria-label="SwipeLab — студия каруселей">
+          <div className="brand-mark" aria-hidden="true">S</div>
+          <div className="brand-copy">
+            <div className="brand-title">Swipe<span>Lab</span></div>
+            <div className="brand-subtitle">Твоя студия каруселей</div>
+          </div>
         </div>
         <div className="header-right">
-          <span className="version">Локальный черновик · v0.1</span>
-          <button className="btn" onClick={exportPng} disabled={!selected || busy || !!exportBusy}>↓ PNG слайда</button>
+          <span className="draft-status"><span className="status-dot" /> Черновик на этом устройстве</span>
+          <div className="export-control" ref={exportMenuRef}>
+            <button type="button" className="btn btn-primary export-trigger"
+              disabled={!slides.length || busy || !!exportBusy}
+              aria-haspopup="menu" aria-expanded={exportOpen} aria-controls="export-menu"
+              onClick={() => setExportOpen(open => !open)}>
+              <span aria-hidden="true">↓</span>
+              <span>{exportBusy ? "Подготовка..." : "Экспорт"}</span>
+              <span className={"chevron " + (exportOpen ? "chevron-up" : "")} aria-hidden="true" />
+            </button>
+            {exportOpen && !!slides.length && (
+              <div id="export-menu" className="export-menu" role="menu" aria-label="Формат экспорта">
+                <div className="export-menu-heading">Скачать карусель</div>
+                <button type="button" role="menuitem" onClick={() => void exportPng()}>
+                  <span className="export-menu-icon" aria-hidden="true">01</span>
+                  <span><strong>Текущий слайд</strong><small>PNG · один слайд</small></span>
+                  <span className="export-menu-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => void exportAll("zip")}>
+                  <span className="export-menu-icon" aria-hidden="true">02</span>
+                  <span><strong>Все слайды</strong><small>ZIP · PNG по порядку</small></span>
+                  <span className="export-menu-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => void exportAll("pdf")}>
+                  <span className="export-menu-icon" aria-hidden="true">03</span>
+                  <span><strong>Документ</strong><small>PDF · все страницы</small></span>
+                  <span className="export-menu-arrow" aria-hidden="true">↗</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
       <div className={"workspace " + (slides.length ? "has-slides" : "no-slides")}>
         <aside className="panel sidebar">
+          <div className="panel-intro">
+            <div className="panel-overline">РАБОЧЕЕ ПРОСТРАНСТВО <span>01 / 03</span></div>
+            <h2>Начни с идеи.</h2>
+            <p>Тема, несколько мыслей — и основа карусели готова к оформлению.</p>
+          </div>
           <div className="section">
-            <div className="section-title"><span>01</span> Содержание</div>
+            <div className="section-title"><span>01</span> Содержание <i aria-hidden="true" /></div>
             <label htmlFor="topic">Тема карусели</label>
             <textarea id="topic" rows={2} maxLength={180} value={topic}
               onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
             <label htmlFor="source">Тезисы (по одному на строку)</label>
             <textarea id="source" rows={9} maxLength={10000} value={source}
               onChange={e => patch("source", e.target.value)} placeholder="Заголовок: пояснение" />
-            <p className="help">Это генератор структуры, не ИИ. Он не добавляет выдуманные факты.</p>
+            <p className="help">Из этих тезисов мы соберём карточки без выдуманных фактов.</p>
             <div className="two-cols">
               <div>
                 <label htmlFor="platform">Площадка</label>
@@ -246,13 +303,13 @@ export default function App() {
             <label htmlFor="slideCount">Слайдов: {slideCount}</label>
             <input id="slideCount" type="range" min={3} max={12} value={slideCount}
               onChange={e => patch("slideCount", Number(e.target.value))} />
-            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy || !!exportBusy}>
-              {busy ? "Собираем..." : "✦ Собрать карусель"}
+            <button className="btn btn-primary full generate-button" onClick={runGeneration} disabled={busy || !!exportBusy}>
+              {busy ? "Собираем..." : "Собрать карусель →"}
             </button>
           </div>
 
           <div className="section">
-            <div className="section-title"><span>02</span> Визуальный стиль</div>
+            <div className="section-title"><span>02</span> Оформление <i aria-hidden="true" /></div>
             <div className="theme-grid">
               {(Object.keys(themes) as ThemeName[]).map(name => (
                 <button key={name} aria-pressed={theme === name}
@@ -273,7 +330,7 @@ export default function App() {
 
         <main className="preview-area">
           <div className="preview-heading">
-            <div><div className="kicker">LIVE PREVIEW</div><h1>Редактор каруселей</h1></div>
+            <div><div className="kicker">ТВОЯ КАРУСЕЛЬ · LIVE PREVIEW</div><h1>Посмотри, как выглядит идея.</h1></div>
             <div className="preview-counter">{slides.length ? `${active + 1} / ${slides.length}` : "Нет слайдов"}</div>
           </div>
           {error && <div className="message message-error" role="alert">{error}</div>}
@@ -291,8 +348,8 @@ export default function App() {
             ) : (
               <div className="empty-state">
                 <div className="empty-icon">✦</div>
-                <h2>От идеи до готовой карусели</h2>
-                <p>Тезисы уже заполнены для примера. Нажмите «Собрать карусель», чтобы начать.</p>
+                <h2>Хорошая история начинается с идеи.</h2>
+                <p>Пример тезисов уже заполнен. Собери карусель — здесь появятся готовые слайды.</p>
               </div>
             )}
           </div>
@@ -308,26 +365,17 @@ export default function App() {
             </div>
           )}
           {!!slides.length && (
-            <div className="export-toolbar" aria-label="Скачать карусель">
-              <div className="export-toolbar-copy">
-                <strong>Вся карусель одним файлом</strong>
-                <span>{exportProgress || "PNG для Instagram · PDF для просмотра и отправки"}</span>
-              </div>
-              <div className="export-toolbar-actions">
-                <button className="btn" disabled={busy || !!exportBusy} onClick={() => void exportAll("zip")}>
-                  {exportBusy === "zip" ? "Собираем ZIP..." : "↓ Все PNG · ZIP"}
-                </button>
-                <button className="btn btn-primary" disabled={busy || !!exportBusy}
-                  onClick={() => void exportAll("pdf")}>
-                  {exportBusy === "pdf" ? "Собираем PDF..." : "↓ PDF"}
-                </button>
-              </div>
+            <div className="export-toolbar" role="status">
+              <span className="toolbar-status-dot" aria-hidden="true" />
+              <span>{exportProgress || "Готово к экспорту. Выбери PNG, ZIP или PDF в меню сверху."}</span>
+              <span className="toolbar-count">{slides.length} {slides.length === 1 ? "слайд" : "слайдов"}</span>
             </div>
           )}
         </main>
 
         <aside className="panel inspector">
-          <div className="section-title"><span>03</span> Редактирование</div>
+          <div className="panel-overline inspector-overline">ДЕТАЛИ <span>03 / 03</span></div>
+          <div className="section-title"><span>03</span> Редактирование <i aria-hidden="true" /></div>
           {selected ? (
             <>
               <div className="inspector-badge">{selected.role === "cover" ? "ОБЛОЖКА" :
@@ -348,8 +396,8 @@ export default function App() {
                 <button className="btn btn-danger" onClick={remove} disabled={slides.length <= 1}>Удалить</button>
               </div>
               <div className="info-block">
-                <strong>Экспорт без сюрпризов</strong>
-                <p>Предпросмотр и PNG рисуются одним Canvas-рендерером, поэтому оформление совпадает.</p>
+                <strong>Готово для публикации</strong>
+                <p>Используй меню «Экспорт» вверху, чтобы скачать один слайд или всю карусель.</p>
                 <p>{dimensions.width} × {dimensions.height} px</p>
               </div>
             </>

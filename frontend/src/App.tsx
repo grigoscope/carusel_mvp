@@ -3,7 +3,7 @@ import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, themes } from "./canvas";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
-import { canProceed, createProject, emptyDraft, persistProjects, readProjects } from "./projectStore";
+import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Language, Platform, Slide, ThemeName } from "./types";
 
@@ -56,15 +56,20 @@ export default function App() {
       setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
       return;
     }
-    const project = createProject();
-    setProjects(previous => [project, ...previous]);
-    setProjectId(project.id);
-    setDraft(project.draft);
-    setActive(0);
-    setStep(0);
-    setError("");
-    setNotice("");
-    closeExportMenu();
+    try {
+      const project = createProject();
+      setProjects(previous => [project, ...previous]);
+      setProjectId(project.id);
+      setDraft(project.draft);
+      setActive(0);
+      setStep(0);
+      setError("");
+      setNotice("");
+      closeExportMenu();
+    } catch (cause) {
+      setError(cause instanceof Error ? "Не удалось создать проект: " + cause.message :
+        "Не удалось создать проект. Попробуй обновить страницу.");
+    }
   }
 
   function openProject(project: LocalProject): void {
@@ -231,7 +236,7 @@ export default function App() {
   function duplicate(): void {
     if (!selected || slides.length >= 30) return;
     const next = [...slides];
-    next.splice(active + 1, 0, { ...selected, id: crypto.randomUUID() });
+    next.splice(active + 1, 0, { ...selected, id: createLocalId() });
     mutateSlides(next, active + 1);
   }
 

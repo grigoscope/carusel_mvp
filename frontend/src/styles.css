@@ -432,3 +432,109 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 @media (prefers-reduced-motion: reduce) {
   .idea-tabs button, .closing-presets button { transition-duration: .01ms; }
 }
+
+
+/* Direct-on-canvas image editing. The sidebar stays exclusively about slide text. */
+.preview-header-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.preview-paste-action { background: rgba(255, 252, 247, .83); border-color: #d9c6b5; color: #765244; }
+.preview-paste-action span { font-size: 21px; font-weight: 400; line-height: .7; }
+.preview-surface {
+  --canvas-nav-room: 114px;
+  position: relative;
+  flex: 0 1 auto;
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: calc(100% - var(--canvas-nav-room));
+  height: auto;
+  isolation: isolate;
+  border-radius: 5px;
+  box-shadow: 0 21px 55px rgba(91, 68, 51, .17);
+}
+.preview-surface .surface-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  box-shadow: none;
+}
+.image-selection {
+  position: absolute;
+  z-index: 4;
+  border: 1.5px solid #fffdf6;
+  outline: 1px dashed #67483a;
+  box-shadow: 0 0 0 1px #3b2c2550;
+  pointer-events: none;
+  touch-action: none;
+}
+.image-floating-toolbar {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  max-width: min(290px, 90vw);
+  padding: 5px;
+  border: 1px solid #e2d3c6;
+  border-radius: 13px;
+  background: #fffdf8;
+  box-shadow: 0 12px 35px #34201938;
+  pointer-events: auto;
+  animation: pop-soft .2s var(--ease-soft, ease-out) both;
+}
+.image-floating-toolbar.toolbar-bottom {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+.image-floating-toolbar button {
+  color: #674a3b;
+  font-size: 11px;
+  font-weight: 760;
+  padding: 8px 11px;
+  border: none;
+  background: transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background .22s ease;
+}
+.image-floating-toolbar button:hover { background: #f0e6da; }
+.image-floating-toolbar button:disabled { opacity: .55; cursor: wait; }
+.image-resize-handle {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fffdf8;
+  border-radius: 50%;
+  background: #765246;
+  box-shadow: 0 1px 7px #3e291f6b;
+  pointer-events: auto;
+  cursor: nwse-resize;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+  padding: 0;
+}
+.handle-top-left { left: 0; top: 0; }
+.handle-top-right { left: 100%; top: 0; cursor: nesw-resize; }
+.handle-bottom-left { left: 0; top: 100%; cursor: nesw-resize; }
+.handle-bottom-right { left: 100%; top: 100%; }
+.image-resize-handle:hover { background: #c88d67; width: 17px; height: 17px; }
+@media (max-width: 740px) {
+  .preview-surface { --canvas-nav-room: 74px; }
+  .preview-header-controls { gap: 6px; }
+  .preview-paste-action { padding: 8px 10px; min-height: 36px; font-size: 11px; }
+  .image-floating-toolbar { gap: 0; }
+  .image-floating-toolbar button { padding: 7px; font-size: 10px; }
+  .image-resize-handle { width: 17px; height: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-floating-toolbar { animation: none; }
+  .image-floating-toolbar button { transition-duration: .01ms; }
+}

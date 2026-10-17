@@ -3,69 +3,11 @@ import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, themes } from "./canvas";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
+import { canProceed, createProject, emptyDraft, persistProjects, readProjects } from "./projectStore";
+import type { Draft, LocalProject } from "./projectStore";
 import type { Language, Platform, Slide, ThemeName } from "./types";
 
-const DEMO_TOPIC = "5 ошибок начинающего Python-разработчика";
-const DEMO_TEXT = [
-  "Только теория: Без небольших практических проектов знания быстро забываются.",
-  "Не читать traceback: Обычно причина ошибки понятна из последних строк.",
-  "Игнорировать Git: Даже для личного проекта история изменений полезна.",
-  "Копировать без понимания: Попробуйте переписать пример самостоятельно.",
-  "Браться за слишком большое: Лучше закончить один маленький проект."
-].join("\n");
-
-interface Draft {
-  topic: string;
-  source: string;
-  platform: Platform;
-  language: Language;
-  slideCount: number;
-  theme: ThemeName;
-  handle: string;
-  slides: Slide[];
-}
-
-const initialDraft: Draft = {
-  topic: DEMO_TOPIC,
-  source: DEMO_TEXT,
-  platform: "instagram_portrait",
-  language: "ru",
-  slideCount: 7,
-  theme: "latte",
-  handle: "@your.handle",
-  slides: []
-};
-
-function loadDraft(): Draft {
-  try {
-    const saved = JSON.parse(localStorage.getItem("carusel_draft_v1") || "null") as Partial<Draft> | null;
-    if (!saved || !Array.isArray(saved.slides)) return initialDraft;
-    const safeSlides = saved.slides.filter((s): s is Slide =>
-      typeof s === "object" && s !== null && typeof s.id === "string" &&
-      typeof s.title === "string" && typeof s.body === "string" &&
-      typeof s.eyebrow === "string" && ["cover", "content", "closing"].includes(s.role)
-    ).slice(0, 30);
-    return {
-      topic: typeof saved.topic === "string" ? saved.topic.slice(0, 180) : initialDraft.topic,
-      source: typeof saved.source === "string" ? saved.source.slice(0, 10000) : initialDraft.source,
-      platform: ["instagram_portrait", "instagram_square", "linkedin"].includes(saved.platform || "")
-        ? saved.platform as Platform : initialDraft.platform,
-      language: saved.language === "en" ? "en" : "ru",
-      slideCount: Number.isInteger(saved.slideCount) && (saved.slideCount ?? 0) >= 3 && (saved.slideCount ?? 0) <= 12
-        ? saved.slideCount! : 7,
-      theme: Object.keys(themes).includes(saved.theme || "") ? saved.theme as ThemeName : "latte",
-      handle: typeof saved.handle === "string" ? saved.handle.slice(0, 50) : initialDraft.handle,
-      slides: safeSlides.map((s, i) => ({
-        ...s, order: i + 1,
-        image: typeof s.image === "string" && s.image.startsWith("data:image/jpeg;base64,") &&
-          s.image.length <= 1_600_000 ? s.image : undefined,
-        imageMode: s.imageMode === "background" ? "background" : "illustration"
-      }))
-    };
-  } catch {
-    return initialDraft;
-  }
-}
+type FlowStep = 0 | 1 | 2;
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -79,7 +21,11 @@ function downloadBlob(blob: Blob, filename: string): void {
 }
 
 export default function App() {
-  const [draft, setDraft] = useState<Draft>(loadDraft);
+  const [projects, setProjects] = useState<LocalProject[]>(readProjects);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [step, setStep] = useState<FlowStep>(0);
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
@@ -93,13 +39,80 @@ export default function App() {
   const selected = slides[active];
   const dimensions = canvasDimensions(platform);
 
+  // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
-    try {
-      localStorage.setItem("carusel_draft_v1", JSON.stringify(draft));
-    } catch {
-      setError("Не удалось сохранить черновик в браузере. Экспортируй слайды до закрытия страницы.");
+    if (!projectId) return;
+    setProjects(previous => previous.map(project => project.id === projectId
+      ? { ...project, draft, updatedAt: Date.now() }
+      : project));
+  }, [draft, projectId]);
+
+  useEffect(() => {
+    setStorageWarning(!persistProjects(projects));
+  }, [projects]);
+
+  function createNewProject(): void {
+    if (projects.length >= 40) {
+      setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
+      return;
     }
-  }, [draft]);
+    const project = createProject();
+    setProjects(previous => [project, ...previous]);
+    setProjectId(project.id);
+    setDraft(project.draft);
+    setActive(0);
+    setStep(0);
+    setError("");
+    setNotice("");
+    closeExportMenu();
+  }
+
+  function openProject(project: LocalProject): void {
+    setDraft(project.draft);
+    setProjectId(project.id);
+    setActive(0);
+    setStep(project.draft.slides.length ? 2 : 0);
+    setError("");
+    setNotice("");
+    closeExportMenu();
+  }
+
+  function deleteProject(project: LocalProject): void {
+    if (!window.confirm("Удалить проект «" + (project.draft.topic || "Без названия") +
+      "»? Это действие нельзя отменить.")) return;
+    setProjects(previous => previous.filter(item => item.id !== project.id));
+    if (projectId === project.id) {
+      setProjectId(null);
+      setDraft(emptyDraft());
+      setStep(0);
+    }
+  }
+
+  function backToDashboard(): void {
+    setProjectId(null);
+    setStep(0);
+    setError("");
+    setNotice("");
+    closeExportMenu();
+  }
+
+  function goToDesign(): void {
+    if (!canProceed(draft)) {
+      setError("Заполни тему (от 3 символов) и описание или тезисы (от 10 символов).");
+      return;
+    }
+    setError("");
+    setStep(1);
+  }
+
+  function goToStep(next: FlowStep): void {
+    if (next === 1 && !canProceed(draft)) return goToDesign();
+    if (next === 2 && slides.length === 0) return;
+    setStep(next);
+    setError("");
+    setNotice("");
+    closeExportMenu();
+  }
 
   useEffect(() => {
     if (!selected || !previewRef.current) return;
@@ -233,6 +246,7 @@ export default function App() {
       });
       setDraft(old => ({ ...old, slides: response.slides }));
       setActive(0);
+      setStep(2);
       setNotice(response.warnings.join(" ") || "Карусель собрана. Теперь можно править карточки справа.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Неизвестная ошибка генерации");
@@ -294,16 +308,17 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
+        <button type="button" className="brand brand-nav" onClick={backToDashboard}
+          aria-label="Вернуться в мои проекты">
           <div className="brand-mark" aria-hidden="true">S</div>
           <div>
             <div className="brand-title">Swipe<span>Lab</span></div>
             <div className="brand-subtitle">ТВОЯ СТУДИЯ КАРУСЕЛЕЙ</div>
           </div>
-        </div>
+        </button>
         <div className="header-right">
-          <span className="version"><span className="status-dot" /> Черновик сохраняется локально</span>
-          {slides.length ? (
+          <span className="version"><span className="status-dot" /> Проекты на этом устройстве</span>
+          {!!projectId && step === 2 && slides.length ? (
             <details className="export-menu" ref={exportMenuRef}>
               <summary className="btn btn-primary export-trigger" aria-label="Варианты экспорта">
                 <span aria-hidden="true">↓</span> Экспорт <span className="chevron" aria-hidden="true">⌄</span>
@@ -330,15 +345,106 @@ export default function App() {
                 </button>
               </div>
             </details>
-          ) : (
+          ) : projectId && step === 2 ? (
             <button className="btn btn-primary" disabled title="Сначала собери карусель">↓ Экспорт</button>
-          )}
+          ) : null}
         </div>
       </header>
 
-      <div className={"workspace " + (slides.length ? "has-slides" : "no-slides")}>
-        <aside className="panel sidebar">
-          <div className="section">
+      {!projectId ? (
+        <main className="projects-page" key="dashboard">
+          <div className="projects-intro transition-enter">
+            <div className="kicker">ТВОЁ ПРОСТРАНСТВО · SWIPELAB</div>
+            <h1>Идеи становятся <em>историями.</em></h1>
+            <p>Каждая карусель — отдельный проект. Начни с мысли, выбери оформление и доведи её до публикации.</p>
+            <button type="button" className="btn btn-primary projects-create" onClick={createNewProject}>
+              <span aria-hidden="true">＋</span> Новый проект <span aria-hidden="true">→</span>
+            </button>
+          </div>
+          {storageWarning && (
+            <div className="message message-error" role="alert">
+              Браузер не сохранил проекты. Проверь свободное место и настройки хранения перед закрытием вкладки.
+            </div>
+          )}
+          {error && <div className="message message-error" role="alert">{error}</div>}
+          <div className="projects-section-title">
+            <h2>Мои проекты</h2>
+            <span>{projects.length} из 40 · хранятся в этом браузере</span>
+          </div>
+          {projects.length ? (
+            <div className="project-grid">
+              {projects.map(project => (
+                <article key={project.id} className="project-card">
+                  <button className="project-open" type="button" onClick={() => openProject(project)}
+                    aria-label={"Открыть проект " + (project.draft.topic || "Без названия")}>
+                    <span className="project-art" style={{
+                      background: themes[project.draft.theme].gradient
+                        ? `linear-gradient(135deg, ${themes[project.draft.theme].gradient!.from}, ${themes[project.draft.theme].gradient!.to})`
+                        : themes[project.draft.theme].background,
+                      color: themes[project.draft.theme].foreground
+                    }}>
+                      <span className="project-art-label">SWIPELAB</span>
+                      <strong>{project.draft.topic || "Новая идея"}</strong>
+                      <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
+                    </span>
+                    <span className="project-info">
+                      <strong>{project.draft.topic || "Без названия"}</strong>
+                      <small>{project.draft.slides.length ? "Готов к редактированию" : "Черновик"} ·
+                        {" "}Изменён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</small>
+                    </span>
+                  </button>
+                  <button className="project-delete" type="button" onClick={() => deleteProject(project)}
+                    aria-label={"Удалить проект " + (project.draft.topic || "Без названия")}>
+                    Удалить
+                  </button>
+                </article>
+              ))}
+              <button type="button" className="project-add-card" onClick={createNewProject}>
+                <span aria-hidden="true">＋</span><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
+              </button>
+            </div>
+          ) : (
+            <div className="projects-empty">
+              <span aria-hidden="true">✳</span>
+              <h3>Здесь будет твоя коллекция.</h3>
+              <p>Создай первый проект. К нему всегда можно вернуться с этого устройства.</p>
+              <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать →</button>
+            </div>
+          )}
+          <p className="projects-footnote">Без аккаунта пока что: проекты хранятся только в этом браузере. Регистрацию и синхронизацию добавим отдельно.</p>
+        </main>
+      ) : (
+        <>
+          <nav className="wizard-nav" aria-label="Этапы создания">
+            <button className="wizard-home" type="button" onClick={backToDashboard}>← Мои проекты</button>
+            <div className="wizard-steps">
+              {(["Идея", "Оформление", "Редактор"] as const).map((label, index) => (
+                <button type="button" key={label}
+                  className={"wizard-step " + (step === index ? "current" : "") +
+                    (step > index ? " completed" : "")}
+                  aria-current={step === index ? "step" : undefined}
+                  disabled={index === 2 && !slides.length}
+                  onClick={() => goToStep(index as FlowStep)}>
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <strong>{label}</strong>
+                </button>
+              ))}
+            </div>
+          </nav>
+          {step !== 2 && error && <div className="wizard-message message message-error" role="alert">{error}</div>}
+          {step !== 2 && storageWarning && <div className="wizard-message message message-error" role="alert">
+            Черновик не сохраняется. Возможно, закончилось место в браузере.
+          </div>}
+          <div className={"workspace wizard-workspace phase-" + step} key={step}>
+            {step !== 2 && <aside className="panel sidebar wizard-form">
+              <div className="wizard-heading">
+                <div className="kicker">ШАГ {step + 1} ИЗ 3</div>
+                <h1>{step === 0 ? "Расскажи об идее." : "Найди свой стиль."}</h1>
+                <p>{step === 0
+                  ? "Начнём с темы и небольшого описания. Остальное настроим на следующих шагах."
+                  : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
+              </div>
+              {step === 0 && <div className="section">
             <div className="section-title"><span>01</span> Контент</div>
             <p className="section-description">Добавь идею и тезисы — соберём из них слайды.</p>
             <label htmlFor="topic">Тема карусели</label>
@@ -368,12 +474,11 @@ export default function App() {
             <label htmlFor="slideCount">Слайдов: {slideCount}</label>
             <input id="slideCount" type="range" min={3} max={12} value={slideCount}
               onChange={e => patch("slideCount", Number(e.target.value))} />
-            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy || imageBusy || !!exportBusy}>
-              {busy ? "Собираем..." : "Собрать карусель →"}
-            </button>
-          </div>
+            <button className="btn btn-primary full wizard-next" onClick={goToDesign}
+              disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
+          </div>}
 
-          <div className="section">
+          {step === 1 && <div className="section">
             <div className="section-title"><span>02</span> Дизайн</div>
             <p className="section-description">Оформление применяется ко всем слайдам.</p>
             <div className="theme-grid">
@@ -393,10 +498,19 @@ export default function App() {
             <label htmlFor="handle">Подпись / аккаунт</label>
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
             <p className="help">Цвета и подпись меняются сразу на всех карточках.</p>
-          </div>
-        </aside>
+            <div className="wizard-form-actions">
+              <button className="btn" onClick={() => goToStep(0)}>← Назад</button>
+              <button className="btn btn-primary" onClick={() => void runGeneration()}
+                disabled={busy || imageBusy || !!exportBusy || !canProceed(draft)}>
+                {busy ? "Собираем..." : slides.length ? "Пересобрать →" : "Создать карусель →"}
+              </button>
+            </div>
+            {!!slides.length && <p className="help">Пересборка заменит текущие слайды и их изображения.
+              Чтобы только изменить цвета, вернись в редактор через шаг 3.</p>}
+          </div>}
+        </aside>}
 
-        <main className="preview-area">
+        {step === 2 && <main className="preview-area">
           <div className="preview-heading">
             <div><div className="kicker">ПРЕДПРОСМОТР</div><h1>Твоя карусель<span className="heading-period">.</span></h1><p className="preview-subtitle">Редактируй, листай и сохраняй результат.</p></div>
             <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
@@ -436,9 +550,9 @@ export default function App() {
             <div className="export-status" role="status" aria-live="polite">{exportProgress}</div>
           )}
 
-        </main>
+        </main>}
 
-        <aside className="panel inspector">
+        {step === 2 && <aside className="panel inspector">
           <div className="section-title"><span>03</span> Редактор слайда</div>
           {selected ? (
             <>
@@ -488,8 +602,10 @@ export default function App() {
           ) : (
             <div className="inspector-empty">Сначала соберите карусель. Здесь появится редактор каждого слайда.</div>
           )}
-        </aside>
-      </div>
+        </aside>}
+          </div>
+        </>
+      )}
     </div>
   );
 }

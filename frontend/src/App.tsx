@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { generateCarousel } from "./api";
-import { canvasDimensions, drawSlide, themes } from "./canvas";
+import { canvasDimensions, drawSlide, illustrationBounds, themes } from "./canvas";
+import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
-import type { Language, Platform, Slide, ThemeName } from "./types";
+import type { Platform, Slide, ThemeName } from "./types";
 
 type FlowStep = 0 | 1 | 2;
+const CLOSING_PRESETS = [
+  { label: "Сохранить", title: "Сохраните, чтобы не потерять", body: "Возвращайтесь к этим советам, когда они понадобятся." },
+  { label: "Вопрос аудитории", title: "А как поступаете вы?", body: "Расскажите о своём опыте в комментариях." },
+  { label: "Подписка", title: "Продолжим в следующем посте?", body: "Подпишитесь, чтобы не пропустить продолжение." },
+  { label: "Свой вариант", title: "", body: "" }
+] as const;
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -24,6 +31,7 @@ export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
+  const [ideaTab, setIdeaTab] = useState<"content" | "closing">("content");
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
@@ -34,10 +42,12 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
+  const loadedArtworkRef = useRef<HTMLImageElement | null>(null);
+  const draggingRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
-  const { slides, topic, source, slideCount, platform, language, theme, handle } = draft;
+  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
   const selected = slides[active];
-  const dimensions = canvasDimensions(platform);
+  const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
 
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
@@ -77,6 +87,7 @@ export default function App() {
     setProjectId(project.id);
     setActive(0);
     setStep(project.draft.slides.length ? 2 : 0);
+    setIdeaTab("content");
     setError("");
     setNotice("");
     closeExportMenu();
@@ -96,6 +107,7 @@ export default function App() {
   function backToDashboard(): void {
     setProjectId(null);
     setStep(0);
+    setIdeaTab("content");
     setError("");
     setNotice("");
     closeExportMenu();
@@ -122,18 +134,21 @@ export default function App() {
   useEffect(() => {
     if (!selected || !previewRef.current) return;
     let cancelled = false;
-    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle);
-    if (selected.image) {
+    if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
+    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
+      loadedArtworkRef.current ?? undefined, dimensions);
+    if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image);
+          loadedArtworkRef.current = image;
+          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions);
         }
       }).catch(() => {
         if (!cancelled) setError("Не удалось отобразить изображение на слайде");
       });
     }
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step]);
+  }, [selected, platform, theme, active, slides.length, handle, step, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -175,11 +190,8 @@ export default function App() {
     }));
   }
 
-  async function uploadImage(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0];
-    const input = event.currentTarget;
-    if (!file || !selected || imageBusy) return;
-    const targetId = selected.id;
+  async function insertImage(file: File, targetId: string): Promise<void> {
+    if (imageBusy || busy || exportBusy) return;
     setImageBusy(true);
     setError("");
     try {
@@ -192,16 +204,112 @@ export default function App() {
       }
       setDraft(old => ({
         ...old,
-        slides: old.slides.map(slide => slide.id === targetId
-          ? { ...slide, image, imageMode: slide.imageMode || "illustration" }
-          : slide)
+        slides: old.slides.map(slide => slide.id === targetId ? {
+          ...slide, image, imageMode: "illustration",
+          imageX: slide.imageX ?? .62, imageY: slide.imageY ?? .52,
+          imageScale: slide.imageScale ?? .29
+        } : slide)
       }));
-      setNotice("Изображение добавлено. Оно хранится только в этом браузере.");
+      setNotice("Картинка добавлена: перетащи её по карточке или измени размер ползунком.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Не удалось обработать изображение");
     } finally {
-      input.value = "";
       setImageBusy(false);
+    }
+  }
+
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file && selected) await insertImage(file, selected.id);
+  }
+
+  async function pasteFromClipboard(): Promise<void> {
+    if (!selected) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      setNotice("Нажми Ctrl+V (или Cmd+V) на открытом редакторе — изображение вставится на слайд.");
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imageType = item.types.find(type => ["image/png", "image/jpeg", "image/webp"].includes(type));
+        if (!imageType) continue;
+        const blob = await item.getType(imageType);
+        await insertImage(new File([blob], "clipboard-image.png", { type: imageType }), selected.id);
+        return;
+      }
+      setNotice("В буфере нет изображения. Скопируй фотографию или скриншот и повтори.");
+    } catch {
+      setNotice("Доступ к буферу запрещён браузером. Попробуй Ctrl+V в открытом редакторе.");
+    }
+  }
+
+  useEffect(() => {
+    if (step !== 2 || !projectId || !selected) return;
+    function onPaste(event: ClipboardEvent): void {
+      const file = Array.from(event.clipboardData?.items ?? [])
+        .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+        .map(item => item.getAsFile()).find((candidate): candidate is File => !!candidate);
+      if (!file) return;
+      event.preventDefault();
+      void insertImage(file, selected!.id);
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [step, projectId, selected?.id, imageBusy, busy, exportBusy, draft.slides]);
+
+  function changePictureSize(size: number): void {
+    if (!selected) return;
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map(slide => slide.id === selected.id ? { ...slide, imageScale: size } : slide)
+    }));
+  }
+
+  function pointerLocation(event: ReactPointerEvent<HTMLCanvasElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * dimensions.width / rect.width,
+      y: (event.clientY - rect.top) * dimensions.height / rect.height
+    };
+  }
+
+  function startPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    if (!selected?.image || selected.imageMode === "background" || !loadedArtworkRef.current) return;
+    const point = pointerLocation(event);
+    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
+    if (point.x < bounds.x || point.x > bounds.x + bounds.width ||
+        point.y < bounds.y || point.y > bounds.y + bounds.height) return;
+    draggingRef.current = {
+      pointerId: event.pointerId,
+      offsetX: point.x - bounds.x,
+      offsetY: point.y - bounds.y
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    const drag = draggingRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !selected || !loadedArtworkRef.current) return;
+    const point = pointerLocation(event);
+    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
+    const x = Math.max(0, Math.min(dimensions.width - bounds.width, point.x - drag.offsetX));
+    const y = Math.max(0, Math.min(dimensions.height - bounds.height, point.y - drag.offsetY));
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map(slide => slide.id === selected.id
+        ? { ...slide, imageX: x / dimensions.width, imageY: y / dimensions.height } : slide)
+    }));
+  }
+
+  function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    if (draggingRef.current?.pointerId !== event.pointerId) return;
+    draggingRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
     }
   }
 
@@ -251,8 +359,10 @@ export default function App() {
     setError("");
     setNotice("");
     try {
+      const points = source.split(/\r?\n/).filter(line => line.trim()).length;
       const response = await generateCarousel({
-        topic, source_text: source, slide_count: slideCount, platform, language
+        topic, source_text: source, slide_count: Math.min(12, Math.max(3, points + 2)),
+        platform, language: "ru", closing_title: closingTitle.trim(), closing_body: closingBody.trim()
       });
       setDraft(old => ({ ...old, slides: response.slides }));
       setActive(0);
@@ -271,7 +381,7 @@ export default function App() {
     try {
       const canvas = document.createElement("canvas");
       const artwork = selected.image ? await loadSlideImage(selected.image) : undefined;
-      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork);
+      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork, dimensions);
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
     } catch (cause) {
@@ -291,7 +401,7 @@ export default function App() {
         setExportProgress("Готовим слайды: " + (index + 1) + " / " + slides.length);
         const canvas = document.createElement("canvas");
         const artwork = slides[index].image ? await loadSlideImage(slides[index].image!) : undefined;
-        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork);
+        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork, dimensions);
         const blob = await canvasToBlob(canvas, format === "zip" ? "image/png" : "image/jpeg");
         images.push(new Uint8Array(await blob.arrayBuffer()));
         canvas.width = 0;
@@ -455,38 +565,66 @@ export default function App() {
                   : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
               </div>
               {step === 0 && <div className="section">
-            <div className="section-title"><span>01</span> Контент</div>
-            <p className="section-description">Добавь идею и тезисы — соберём из них слайды.</p>
-            <label htmlFor="topic">Тема карусели</label>
-            <textarea id="topic" rows={2} maxLength={180} value={topic}
-              onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
-            <label htmlFor="source">Тезисы (по одному на строку)</label>
-            <textarea id="source" rows={9} maxLength={10000} value={source}
-              onChange={e => patch("source", e.target.value)} placeholder="Заголовок: пояснение" />
-            <p className="help">Это генератор структуры, не ИИ. Он не добавляет выдуманные факты.</p>
-            <div className="two-cols">
-              <div>
-                <label htmlFor="platform">Площадка</label>
-                <select id="platform" value={platform} onChange={e => patch("platform", e.target.value as Platform)}>
-                  <option value="instagram_portrait">Instagram 4:5</option>
-                  <option value="instagram_square">Instagram 1:1</option>
-                  <option value="linkedin">LinkedIn 4:5</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="language">Язык карточек</label>
-                <select id="language" value={language} onChange={e => patch("language", e.target.value as Language)}>
-                  <option value="ru">Русский</option>
-                  <option value="en">English</option>
-                </select>
-              </div>
-            </div>
-            <label htmlFor="slideCount">Слайдов: {slideCount}</label>
-            <input id="slideCount" type="range" min={3} max={12} value={slideCount}
-              onChange={e => patch("slideCount", Number(e.target.value))} />
-            <button className="btn btn-primary full wizard-next" onClick={goToDesign}
-              disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
-          </div>}
+                <div className="idea-tabs" role="tablist" aria-label="Контент карусели">
+                  <button type="button" role="tab" aria-selected={ideaTab === "content"}
+                    className={ideaTab === "content" ? "active" : ""} onClick={() => setIdeaTab("content")}>Тема и описание</button>
+                  <button type="button" role="tab" aria-selected={ideaTab === "closing"}
+                    className={ideaTab === "closing" ? "active" : ""} onClick={() => setIdeaTab("closing")}>Финальный слайд</button>
+                </div>
+                {ideaTab === "content" ? <>
+                  <label htmlFor="topic">Тема карусели</label>
+                  <textarea id="topic" rows={2} maxLength={180} value={topic}
+                    onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
+                  <label htmlFor="source">Описание или тезисы (каждая мысль с новой строки)</label>
+                  <textarea id="source" rows={9} maxLength={10000} value={source}
+                    onChange={e => patch("source", e.target.value)} placeholder="Тезис: пояснение" />
+                  <p className="help">Число слайдов подбирается автоматически по количеству тезисов (до 12).</p>
+                  <label htmlFor="platform">Площадка и формат</label>
+                  <select id="platform" value={platform} onChange={e => patch("platform", e.target.value as Platform)}>
+                    {outputFormats.map(format => (
+                      <option key={format.id} value={format.id}>{format.label} · {format.ratio}</option>
+                    ))}
+                  </select>
+                  {platform === "custom" && <div className="custom-ratio">
+                    <label htmlFor="ratioWidth">Соотношение сторон (ширина : высота)</label>
+                    <div className="ratio-inputs">
+                      <input id="ratioWidth" type="number" min={1} max={30} value={ratioWidth}
+                        aria-label="Части ширины"
+                        onChange={e => patch("ratioWidth", Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+                      <strong aria-hidden="true">:</strong>
+                      <input type="number" min={1} max={30} value={ratioHeight}
+                        aria-label="Части высоты"
+                        onChange={e => patch("ratioHeight", Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+                    </div>
+                  </div>}
+                  <p className="dimension-hint">Размер экспорта: {dimensions.width} × {dimensions.height} px</p>
+                </> : <>
+                  <p className="section-description">Заранее выбери, чем закончится карусель. Можно взять шаблон или написать свой текст.</p>
+                  <div className="closing-presets">
+                    {CLOSING_PRESETS.map(preset => (
+                      <button type="button" key={preset.label}
+                        onClick={() => { patch("closingTitle", preset.title); patch("closingBody", preset.body); }}>
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label htmlFor="closingTitle">Заголовок заключения</label>
+                  <textarea id="closingTitle" rows={3} maxLength={250} value={closingTitle}
+                    onChange={e => patch("closingTitle", e.target.value)}
+                    placeholder="Что попробуете первым?" />
+                  <label htmlFor="closingBody">Текст заключения</label>
+                  <textarea id="closingBody" rows={4} maxLength={1100} value={closingBody}
+                    onChange={e => patch("closingBody", e.target.value)}
+                    placeholder="Сохраните пост, чтобы не потерять." />
+                  <div className="closing-preview" aria-label="Предпросмотр заключительного слайда">
+                    <span>ФИНАЛЬНЫЙ СЛАЙД</span>
+                    <strong>{closingTitle || "Что попробуете первым?"}</strong>
+                    <p>{closingBody || "Сохраните пост, чтобы не потерять."}</p>
+                  </div>
+                </>}
+                <button className="btn btn-primary full wizard-next" onClick={goToDesign}
+                  disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
+              </div>}
 
           {step === 1 && <div className="section">
             <div className="section-title"><span>02</span> Дизайн</div>
@@ -537,7 +675,10 @@ export default function App() {
                   onClick={() => setActive(i => i - 1)}>‹</button>
                 <canvas key={selected.id + "-" + theme} ref={previewRef}
                   width={dimensions.width} height={dimensions.height}
-                  className="preview-canvas canvas-reveal" aria-label="Предпросмотр карточки" />
+                  className={"preview-canvas canvas-reveal" + (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
+                  onPointerDown={startPictureDrag} onPointerMove={dragPicture}
+                  onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
+                  aria-label="Предпросмотр карточки. Перетаскивай изображение по слайду." />
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
                   onClick={() => setActive(i => i + 1)}>›</button>
               </>
@@ -586,8 +727,10 @@ export default function App() {
                 <input id="slideArtwork" type="file" accept="image/png,image/jpeg,image/webp"
                   disabled={imageBusy || busy || !!exportBusy}
                   onChange={event => { void uploadImage(event); }} />
+                <button type="button" className="btn full paste-picture" onClick={() => void pasteFromClipboard()}
+                  disabled={imageBusy || busy || !!exportBusy}>Вставить изображение из буфера</button>
                 <p className="help">{imageBusy ? "Подготавливаем изображение..." :
-                  "PNG, JPG или WEBP · до 8 МБ. Изображение оптимизируется и хранится в локальном черновике."}</p>
+                  "Можно также скопировать изображение и нажать Ctrl+V (на Mac — Cmd+V). PNG, JPG и WEBP до 8 МБ."}</p>
                 {selected.image && (
                   <>
                     <img className="uploaded-preview" src={selected.image} alt="Загруженное изображение для слайда" />
@@ -597,6 +740,13 @@ export default function App() {
                       <option value="illustration">Иллюстрация рядом с текстом</option>
                       <option value="background">Фотография на фоне</option>
                     </select>
+                    {selected.imageMode !== "background" && <>
+                      <p className="help">Перетащи изображение мышью или пальцем прямо по слайду.</p>
+                      <label htmlFor="pictureSize">Размер изображения: {Math.round((selected.imageScale ?? .29) * 100)}%</label>
+                      <input id="pictureSize" type="range" min={16} max={75} step={1}
+                        value={Math.round((selected.imageScale ?? .29) * 100)}
+                        onChange={event => changePictureSize(Number(event.target.value) / 100)} />
+                    </>}
                     <button className="btn remove-image" type="button" onClick={clearImage}>Убрать изображение</button>
                   </>
                 )}

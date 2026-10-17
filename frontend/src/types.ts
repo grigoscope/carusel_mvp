@@ -1,4 +1,8 @@
-export type Platform = "instagram_portrait" | "instagram_square" | "linkedin";
+export type Platform =
+  | "instagram_portrait" | "instagram_square" | "instagram_stories" | "linkedin"
+  | "telegram_post" | "telegram_stories" | "threads_post"
+  | "facebook_post" | "facebook_stories" | "youtube_thumbnail"
+  | "youtube_shorts" | "custom";
 export type Language = "ru" | "en";
 export type SlideRole = "cover" | "content" | "closing";
 export type ThemeName = "midnight" | "paper" | "electric" | "editorial" | "latte" | "clay" | "sage" | "sunset" | "ocean" | "aurora";
@@ -12,6 +16,10 @@ export interface Slide {
   body: string;
   image?: string;
   imageMode?: "illustration" | "background";
+  /** Normalized relative to the entire slide, not the preview element. */
+  imageX?: number;
+  imageY?: number;
+  imageScale?: number;
 }
 
 export interface GenerateResponse {
@@ -29,4 +37,6 @@ export interface GenerateRequest {
   slide_count: number;
   platform: Platform;
   language: Language;
+  closing_title?: string;
+  closing_body?: string;
 }

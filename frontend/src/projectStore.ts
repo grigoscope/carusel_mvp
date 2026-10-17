@@ -6,6 +6,10 @@ export interface Draft {
   platform: Platform;
   language: Language;
   slideCount: number;
+  ratioWidth: number;
+  ratioHeight: number;
+  closingTitle: string;
+  closingBody: string;
   theme: ThemeName;
   handle: string;
   slides: Slide[];
@@ -24,7 +28,11 @@ const THEMES: ThemeName[] = [
   "midnight", "paper", "electric", "editorial", "latte",
   "clay", "sage", "sunset", "ocean", "aurora"
 ];
-const PLATFORMS: Platform[] = ["instagram_portrait", "instagram_square", "linkedin"];
+const PLATFORMS: Platform[] = [
+  "instagram_portrait", "instagram_square", "instagram_stories", "linkedin",
+  "telegram_post", "telegram_stories", "threads_post", "facebook_post",
+  "facebook_stories", "youtube_thumbnail", "youtube_shorts", "custom"
+];
 
 export function emptyDraft(): Draft {
   return {
@@ -33,6 +41,10 @@ export function emptyDraft(): Draft {
     platform: "instagram_portrait",
     language: "ru",
     slideCount: 7,
+    ratioWidth: 7,
+    ratioHeight: 13,
+    closingTitle: "Что попробуете первым?",
+    closingBody: "Сохраните пост, чтобы не потерять.",
     theme: "latte",
     handle: "@your.handle",
     slides: []
@@ -62,7 +74,13 @@ export function sanitizeDraft(value: unknown): Draft {
       image: typeof item.image === "string" &&
         item.image.startsWith("data:image/jpeg;base64,") &&
         item.image.length <= 1_600_000 ? item.image : undefined,
-      imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const
+      imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const,
+      imageX: typeof item.imageX === "number" && Number.isFinite(item.imageX)
+        ? Math.max(0, Math.min(1, item.imageX)) : undefined,
+      imageY: typeof item.imageY === "number" && Number.isFinite(item.imageY)
+        ? Math.max(0, Math.min(1, item.imageY)) : undefined,
+      imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
+        ? Math.max(.16, Math.min(.75, item.imageScale)) : undefined
     })) : [];
   return {
     topic: typeof value.topic === "string" ? value.topic.slice(0, 180) : base.topic,
@@ -72,6 +90,12 @@ export function sanitizeDraft(value: unknown): Draft {
     slideCount: typeof value.slideCount === "number" &&
       Number.isInteger(value.slideCount) && value.slideCount >= 3 && value.slideCount <= 12
       ? value.slideCount : base.slideCount,
+    ratioWidth: typeof value.ratioWidth === "number" && Number.isInteger(value.ratioWidth) &&
+      value.ratioWidth >= 1 && value.ratioWidth <= 30 ? value.ratioWidth : base.ratioWidth,
+    ratioHeight: typeof value.ratioHeight === "number" && Number.isInteger(value.ratioHeight) &&
+      value.ratioHeight >= 1 && value.ratioHeight <= 30 ? value.ratioHeight : base.ratioHeight,
+    closingTitle: typeof value.closingTitle === "string" ? value.closingTitle.slice(0, 250) : base.closingTitle,
+    closingBody: typeof value.closingBody === "string" ? value.closingBody.slice(0, 1100) : base.closingBody,
     theme: THEMES.includes(value.theme as ThemeName) ? value.theme as ThemeName : base.theme,
     handle: typeof value.handle === "string" ? value.handle.slice(0, 50) : base.handle,
     slides

@@ -1,4 +1,5 @@
 import type { Platform, Slide, ThemeName } from "./types";
+import { formatDimensions } from "./platformFormats.js";
 
 export interface Palette {
   background: string;
@@ -31,8 +32,23 @@ export const themes: Record<ThemeName, Palette> = {
   }
 };
 
-export function canvasDimensions(platform: Platform) {
-  return platform === "instagram_square" ? { width: 1080, height: 1080 } : { width: 1080, height: 1350 };
+export function canvasDimensions(platform: Platform, ratioWidth = 4, ratioHeight = 5) {
+  return formatDimensions(platform, ratioWidth, ratioHeight);
+}
+
+/** Shared picture bounds for the Canvas renderer and pointer drag hit-testing. */
+export function illustrationBounds(
+  slide: Slide, width: number, height: number, picture?: Pick<HTMLImageElement, "naturalWidth" | "naturalHeight">
+) {
+  const scale = typeof slide.imageScale === "number" && Number.isFinite(slide.imageScale)
+    ? Math.max(.16, Math.min(.75, slide.imageScale)) : .29;
+  const w = width * scale;
+  const aspect = picture?.naturalWidth && picture.naturalHeight
+    ? picture.naturalHeight / picture.naturalWidth : 1;
+  const h = Math.max(55, Math.min(height * .38, w * aspect));
+  const x = Math.max(0, Math.min(width - w, (slide.imageX ?? .65) * width));
+  const y = Math.max(0, Math.min(height - h, (slide.imageY ?? .52) * height));
+  return { x, y, width: w, height: h };
 }
 
 function linesFor(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
@@ -118,9 +134,10 @@ export function drawSlide(
   index: number,
   total: number,
   handle: string,
-  illustration?: HTMLImageElement
+  illustration?: HTMLImageElement,
+  dimensionsOverride?: { width: number; height: number }
 ): void {
-  const { width, height } = canvasDimensions(platform);
+  const { width, height } = dimensionsOverride || canvasDimensions(platform);
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
@@ -168,43 +185,50 @@ export function drawSlide(
 
   const isCover = slide.role === "cover";
   const isClosing = slide.role === "closing";
-  const headlineTop = isCover ? height * 0.30 : isClosing ? height * 0.37 : 292;
-  const titleSize = isCover ? 90 : isClosing ? 77 : 70;
-  const titleLines = isCover ? 6 : 5;
+  // Wide formats (YouTube 16:9) need a compact typography scale to keep
+  // both the headline and description clear of the footer.
+  const compact = height < 950;
+  const headlineTop = compact
+    ? height * (isCover ? .27 : isClosing ? .25 : .20)
+    : isCover ? height * .30 : isClosing ? height * .37 : 292;
+  const titleSize = compact ? (isCover ? 61 : 49) : isCover ? 90 : isClosing ? 77 : 70;
+  const titleLines = compact ? 3 : isCover ? 6 : 5;
   ctx.fillStyle = p.foreground;
 
   // Scale long headlines down before rendering, so text remains inside the safe area.
   let fitted = titleSize;
-  while (fitted > 38) {
+  while (fitted > (compact ? 30 : 38)) {
     ctx.font = `bold ${fitted}px Arial, sans-serif`;
     if (linesFor(ctx, slide.title || "Без заголовка", usable).length <= titleLines) break;
     fitted -= 4;
   }
   const titleEnd = drawText(
     ctx, slide.title || "Без заголовка", pad, headlineTop,
-    usable, fitted, fitted * 1.18, titleLines, 800
+    usable, fitted, fitted * (compact ? 1.12 : 1.18), titleLines, 800
   );
   ctx.fillStyle = p.accent;
   ctx.fillRect(pad, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
-  const bodyTop = titleEnd + 80;
-  const availableLines = Math.max(1, Math.floor((height - 210 - bodyTop) / 43));
+  const bodyTop = titleEnd + (compact ? 40 : 80);
+  const bodySize = compact ? 23 : 32;
+  const bodyLineHeight = compact ? 31 : 43;
+  const availableLines = Math.max(1, Math.floor(
+    (height - (compact ? 178 : 210) - bodyTop) / bodyLineHeight
+  ));
   const hasInsetImage = !!illustration && slide.imageMode !== "background";
-  const bodyWidth = hasInsetImage ? usable - 340 : usable;
-  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, 32, 43, availableLines, 400);
+  const bodyWidth = hasInsetImage ? Math.max(160, usable - 340) : usable;
+  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, bodySize, bodyLineHeight, availableLines, 400);
   if (hasInsetImage && illustration) {
-    const x = width - pad - 310;
-    const y = Math.max(bodyTop - 24, height * 0.50);
-    const imageHeight = Math.max(120, Math.min(300, height - 175 - y));
+    const bounds = illustrationBounds(slide, width, height, illustration);
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x, y, 310, imageHeight, 24);
+    ctx.roundRect(bounds.x, bounds.y, bounds.width, bounds.height, 24);
     ctx.clip();
-    drawCoverImage(ctx, illustration, x, y, 310, imageHeight);
+    drawCoverImage(ctx, illustration, bounds.x, bounds.y, bounds.width, bounds.height);
     ctx.restore();
     ctx.strokeStyle = p.accent;
     ctx.lineWidth = 5;
-    ctx.strokeRect(x, y, 310, imageHeight);
+    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
   }
 
   ctx.strokeStyle = p.muted;

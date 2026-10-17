@@ -471,38 +471,66 @@ export default function App() {
                   : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
               </div>
               {step === 0 && <div className="section">
-            <div className="section-title"><span>01</span> Контент</div>
-            <p className="section-description">Добавь идею и тезисы — соберём из них слайды.</p>
-            <label htmlFor="topic">Тема карусели</label>
-            <textarea id="topic" rows={2} maxLength={180} value={topic}
-              onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
-            <label htmlFor="source">Тезисы (по одному на строку)</label>
-            <textarea id="source" rows={9} maxLength={10000} value={source}
-              onChange={e => patch("source", e.target.value)} placeholder="Заголовок: пояснение" />
-            <p className="help">Это генератор структуры, не ИИ. Он не добавляет выдуманные факты.</p>
-            <div className="two-cols">
-              <div>
-                <label htmlFor="platform">Площадка</label>
-                <select id="platform" value={platform} onChange={e => patch("platform", e.target.value as Platform)}>
-                  <option value="instagram_portrait">Instagram 4:5</option>
-                  <option value="instagram_square">Instagram 1:1</option>
-                  <option value="linkedin">LinkedIn 4:5</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="language">Язык карточек</label>
-                <select id="language" value={language} onChange={e => patch("language", e.target.value as Language)}>
-                  <option value="ru">Русский</option>
-                  <option value="en">English</option>
-                </select>
-              </div>
-            </div>
-            <label htmlFor="slideCount">Слайдов: {slideCount}</label>
-            <input id="slideCount" type="range" min={3} max={12} value={slideCount}
-              onChange={e => patch("slideCount", Number(e.target.value))} />
-            <button className="btn btn-primary full wizard-next" onClick={goToDesign}
-              disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
-          </div>}
+                <div className="idea-tabs" role="tablist" aria-label="Контент карусели">
+                  <button type="button" role="tab" aria-selected={ideaTab === "content"}
+                    className={ideaTab === "content" ? "active" : ""} onClick={() => setIdeaTab("content")}>Тема и описание</button>
+                  <button type="button" role="tab" aria-selected={ideaTab === "closing"}
+                    className={ideaTab === "closing" ? "active" : ""} onClick={() => setIdeaTab("closing")}>Финальный слайд</button>
+                </div>
+                {ideaTab === "content" ? <>
+                  <label htmlFor="topic">Тема карусели</label>
+                  <textarea id="topic" rows={2} maxLength={180} value={topic}
+                    onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
+                  <label htmlFor="source">Описание или тезисы (каждая мысль с новой строки)</label>
+                  <textarea id="source" rows={9} maxLength={10000} value={source}
+                    onChange={e => patch("source", e.target.value)} placeholder="Тезис: пояснение" />
+                  <p className="help">Число слайдов подбирается автоматически по количеству тезисов (до 12).</p>
+                  <label htmlFor="platform">Площадка и формат</label>
+                  <select id="platform" value={platform} onChange={e => patch("platform", e.target.value as Platform)}>
+                    {outputFormats.map(format => (
+                      <option key={format.id} value={format.id}>{format.label} · {format.ratio}</option>
+                    ))}
+                  </select>
+                  {platform === "custom" && <div className="custom-ratio">
+                    <label htmlFor="ratioWidth">Соотношение сторон (ширина : высота)</label>
+                    <div className="ratio-inputs">
+                      <input id="ratioWidth" type="number" min={1} max={30} value={ratioWidth}
+                        aria-label="Части ширины"
+                        onChange={e => patch("ratioWidth", Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+                      <strong aria-hidden="true">:</strong>
+                      <input type="number" min={1} max={30} value={ratioHeight}
+                        aria-label="Части высоты"
+                        onChange={e => patch("ratioHeight", Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+                    </div>
+                  </div>}
+                  <p className="dimension-hint">Размер экспорта: {dimensions.width} × {dimensions.height} px</p>
+                </> : <>
+                  <p className="section-description">Заранее выбери, чем закончится карусель. Можно взять шаблон или написать свой текст.</p>
+                  <div className="closing-presets">
+                    {CLOSING_PRESETS.map(preset => (
+                      <button type="button" key={preset.label}
+                        onClick={() => { patch("closingTitle", preset.title); patch("closingBody", preset.body); }}>
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label htmlFor="closingTitle">Заголовок заключения</label>
+                  <textarea id="closingTitle" rows={3} maxLength={250} value={closingTitle}
+                    onChange={e => patch("closingTitle", e.target.value)}
+                    placeholder="Что попробуете первым?" />
+                  <label htmlFor="closingBody">Текст заключения</label>
+                  <textarea id="closingBody" rows={4} maxLength={1100} value={closingBody}
+                    onChange={e => patch("closingBody", e.target.value)}
+                    placeholder="Сохраните пост, чтобы не потерять." />
+                  <div className="closing-preview" aria-label="Предпросмотр заключительного слайда">
+                    <span>ФИНАЛЬНЫЙ СЛАЙД</span>
+                    <strong>{closingTitle || "Что попробуете первым?"}</strong>
+                    <p>{closingBody || "Сохраните пост, чтобы не потерять."}</p>
+                  </div>
+                </>}
+                <button className="btn btn-primary full wizard-next" onClick={goToDesign}
+                  disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
+              </div>}
 
           {step === 1 && <div className="section">
             <div className="section-title"><span>02</span> Дизайн</div>

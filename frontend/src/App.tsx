@@ -128,7 +128,7 @@ export default function App() {
       });
     }
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle]);
+  }, [selected, platform, theme, active, slides.length, handle, step]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -521,6 +521,9 @@ export default function App() {
             <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
           </div>
           {error && <div className="message message-error" role="alert">{error}</div>}
+          {storageWarning && <div className="message message-error" role="alert">
+            Проект не сохраняется в браузере. Уменьши количество изображений или освободи место.
+          </div>}
           {notice && <div className="message" role="status">{notice}</div>}
           <div className="stage">
             {selected ? (

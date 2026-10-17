@@ -76,8 +76,18 @@ export default function App() {
       : project));
   }, [draft, projectId]);
 
+  // Batch rapid drag/resize updates so large base64 pictures are not written
+  // to localStorage on every pointer movement. Flush on page hide as a safeguard.
   useEffect(() => {
-    setStorageWarning(!persistProjects(projects));
+    const timer = window.setTimeout(() => {
+      setStorageWarning(!persistProjects(projects));
+    }, 350);
+    const flush = () => { persistProjects(projects); };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", flush);
+    };
   }, [projects]);
 
   function createNewProject(): void {

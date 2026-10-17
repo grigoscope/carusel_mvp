@@ -794,6 +794,16 @@ export default function App() {
                     onPointerDown={startPictureDrag} onPointerMove={dragPicture}
                     onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
                     aria-label="Предпросмотр карточки. Нажми на изображение для редактирования." />
+                  {selected.image && selected.imageMode === "background" && (
+                    <div className="background-photo-actions">
+                      <button type="button" onClick={() => {
+                        setDraft(old => ({...old, slides: old.slides.map(slide =>
+                          slide.id === selected.id ? {...slide, imageMode: "illustration"} : slide)}));
+                        setArtworkSelected(true);
+                      }}>Перемещать фото</button>
+                      <button type="button" onClick={clearImage}>Удалить фото</button>
+                    </div>
+                  )}
                   {artworkSelected && picture && selectionStyle && (
                     <div className="image-selection" style={selectionStyle} aria-label="Выделенная фотография">
                       <div className={"image-floating-toolbar" + (picture.y < 120 ? " toolbar-bottom" : "")}>

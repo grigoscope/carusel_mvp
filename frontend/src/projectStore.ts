@@ -1,0 +1,131 @@
+import type { Language, Platform, Slide, ThemeName } from "./types";
+
+export interface Draft {
+  topic: string;
+  source: string;
+  platform: Platform;
+  language: Language;
+  slideCount: number;
+  theme: ThemeName;
+  handle: string;
+  slides: Slide[];
+}
+
+export interface LocalProject {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  draft: Draft;
+}
+
+const PROJECTS_KEY = "swipelab_projects_v1";
+const LEGACY_KEY = "carusel_draft_v1";
+const THEMES: ThemeName[] = [
+  "midnight", "paper", "electric", "editorial", "latte",
+  "clay", "sage", "sunset", "ocean", "aurora"
+];
+const PLATFORMS: Platform[] = ["instagram_portrait", "instagram_square", "linkedin"];
+
+export function emptyDraft(): Draft {
+  return {
+    topic: "",
+    source: "",
+    platform: "instagram_portrait",
+    language: "ru",
+    slideCount: 7,
+    theme: "latte",
+    handle: "@your.handle",
+    slides: []
+  };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function sanitizeDraft(value: unknown): Draft {
+  const base = emptyDraft();
+  if (!isObject(value)) return base;
+  const slides = Array.isArray(value.slides)
+    ? value.slides.filter((item): item is Record<string, unknown> => (
+      isObject(item) && typeof item.id === "string" &&
+      typeof item.title === "string" && typeof item.body === "string" &&
+      typeof item.eyebrow === "string" &&
+      ["cover", "content", "closing"].includes(String(item.role))
+    )).slice(0, 30).map((item, index) => ({
+      id: String(item.id).slice(0, 100),
+      order: index + 1,
+      role: item.role as Slide["role"],
+      title: String(item.title).slice(0, 250),
+      body: String(item.body).slice(0, 1100),
+      eyebrow: String(item.eyebrow).slice(0, 100),
+      image: typeof item.image === "string" &&
+        item.image.startsWith("data:image/jpeg;base64,") &&
+        item.image.length <= 1_600_000 ? item.image : undefined,
+      imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const
+    })) : [];
+  return {
+    topic: typeof value.topic === "string" ? value.topic.slice(0, 180) : base.topic,
+    source: typeof value.source === "string" ? value.source.slice(0, 10000) : base.source,
+    platform: PLATFORMS.includes(value.platform as Platform) ? value.platform as Platform : base.platform,
+    language: value.language === "en" ? "en" : "ru",
+    slideCount: typeof value.slideCount === "number" &&
+      Number.isInteger(value.slideCount) && value.slideCount >= 3 && value.slideCount <= 12
+      ? value.slideCount : base.slideCount,
+    theme: THEMES.includes(value.theme as ThemeName) ? value.theme as ThemeName : base.theme,
+    handle: typeof value.handle === "string" ? value.handle.slice(0, 50) : base.handle,
+    slides
+  };
+}
+
+export function createProject(): LocalProject {
+  const now = Date.now();
+  return { id: crypto.randomUUID(), createdAt: now, updatedAt: now, draft: emptyDraft() };
+}
+
+/** Existing single-draft users keep their previous texts, theme and images on upgrade. */
+export function readProjects(): LocalProject[] {
+  try {
+    const value = localStorage.getItem(PROJECTS_KEY);
+    if (value !== null) {
+      const parsed: unknown = JSON.parse(value);
+      if (!isObject(parsed) || parsed.version !== 1 || !Array.isArray(parsed.projects)) {
+        throw new Error("invalid project index");
+      }
+      return parsed.projects.filter((entry: unknown): entry is Record<string, unknown> =>
+        isObject(entry) && typeof entry.id === "string" && entry.id.length > 0
+      ).slice(0, 40).map(entry => ({
+        id: String(entry.id).slice(0, 100),
+        createdAt: typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt)
+          ? entry.createdAt : Date.now(),
+        updatedAt: typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt)
+          ? entry.updatedAt : Date.now(),
+        draft: sanitizeDraft(entry.draft)
+      }));
+    }
+    const old = localStorage.getItem(LEGACY_KEY);
+    if (old) {
+      const parsed: unknown = JSON.parse(old);
+      if (isObject(parsed)) {
+        const now = Date.now();
+        return [{ id: crypto.randomUUID(), createdAt: now, updatedAt: now, draft: sanitizeDraft(parsed) }];
+      }
+    }
+  } catch {
+    // A private-mode browser may disallow storage: still allow in-session editing.
+  }
+  return [];
+}
+
+export function persistProjects(projects: LocalProject[]): boolean {
+  try {
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify({ version: 1, projects }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function canProceed(draft: Draft): boolean {
+  return draft.topic.trim().length >= 3 && draft.source.trim().length >= 10;
+}

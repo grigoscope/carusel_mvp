@@ -134,9 +134,10 @@ export default function App() {
   useEffect(() => {
     if (!selected || !previewRef.current) return;
     let cancelled = false;
-    loadedArtworkRef.current = null;
-    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, undefined, dimensions);
-    if (selected.image) {
+    if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
+    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
+      loadedArtworkRef.current ?? undefined, dimensions);
+    if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
           loadedArtworkRef.current = image;

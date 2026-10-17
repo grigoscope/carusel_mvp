@@ -189,11 +189,8 @@ export default function App() {
     }));
   }
 
-  async function uploadImage(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0];
-    const input = event.currentTarget;
-    if (!file || !selected || imageBusy) return;
-    const targetId = selected.id;
+  async function insertImage(file: File, targetId: string): Promise<void> {
+    if (imageBusy || busy || exportBusy) return;
     setImageBusy(true);
     setError("");
     try {
@@ -206,16 +203,112 @@ export default function App() {
       }
       setDraft(old => ({
         ...old,
-        slides: old.slides.map(slide => slide.id === targetId
-          ? { ...slide, image, imageMode: slide.imageMode || "illustration" }
-          : slide)
+        slides: old.slides.map(slide => slide.id === targetId ? {
+          ...slide, image, imageMode: "illustration",
+          imageX: slide.imageX ?? .62, imageY: slide.imageY ?? .52,
+          imageScale: slide.imageScale ?? .29
+        } : slide)
       }));
-      setNotice("Изображение добавлено. Оно хранится только в этом браузере.");
+      setNotice("Картинка добавлена: перетащи её по карточке или измени размер ползунком.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Не удалось обработать изображение");
     } finally {
-      input.value = "";
       setImageBusy(false);
+    }
+  }
+
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file && selected) await insertImage(file, selected.id);
+  }
+
+  async function pasteFromClipboard(): Promise<void> {
+    if (!selected) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      setNotice("Нажми Ctrl+V (или Cmd+V) на открытом редакторе — изображение вставится на слайд.");
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imageType = item.types.find(type => ["image/png", "image/jpeg", "image/webp"].includes(type));
+        if (!imageType) continue;
+        const blob = await item.getType(imageType);
+        await insertImage(new File([blob], "clipboard-image.png", { type: imageType }), selected.id);
+        return;
+      }
+      setNotice("В буфере нет изображения. Скопируй фотографию или скриншот и повтори.");
+    } catch {
+      setNotice("Доступ к буферу запрещён браузером. Попробуй Ctrl+V в открытом редакторе.");
+    }
+  }
+
+  useEffect(() => {
+    if (step !== 2 || !projectId || !selected) return;
+    function onPaste(event: ClipboardEvent): void {
+      const file = Array.from(event.clipboardData?.items ?? [])
+        .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+        .map(item => item.getAsFile()).find((candidate): candidate is File => !!candidate);
+      if (!file) return;
+      event.preventDefault();
+      void insertImage(file, selected!.id);
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [step, projectId, selected?.id, imageBusy, busy, exportBusy, draft.slides]);
+
+  function changePictureSize(size: number): void {
+    if (!selected) return;
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map(slide => slide.id === selected.id ? { ...slide, imageScale: size } : slide)
+    }));
+  }
+
+  function pointerLocation(event: React.PointerEvent<HTMLCanvasElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * dimensions.width / rect.width,
+      y: (event.clientY - rect.top) * dimensions.height / rect.height
+    };
+  }
+
+  function startPictureDrag(event: React.PointerEvent<HTMLCanvasElement>): void {
+    if (!selected?.image || selected.imageMode === "background" || !loadedArtworkRef.current) return;
+    const point = pointerLocation(event);
+    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
+    if (point.x < bounds.x || point.x > bounds.x + bounds.width ||
+        point.y < bounds.y || point.y > bounds.y + bounds.height) return;
+    draggingRef.current = {
+      pointerId: event.pointerId,
+      offsetX: point.x - bounds.x,
+      offsetY: point.y - bounds.y
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function dragPicture(event: React.PointerEvent<HTMLCanvasElement>): void {
+    const drag = draggingRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !selected || !loadedArtworkRef.current) return;
+    const point = pointerLocation(event);
+    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
+    const x = Math.max(0, Math.min(dimensions.width - bounds.width, point.x - drag.offsetX));
+    const y = Math.max(0, Math.min(dimensions.height - bounds.height, point.y - drag.offsetY));
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map(slide => slide.id === selected.id
+        ? { ...slide, imageX: x / dimensions.width, imageY: y / dimensions.height } : slide)
+    }));
+  }
+
+  function endPictureDrag(event: React.PointerEvent<HTMLCanvasElement>): void {
+    if (draggingRef.current?.pointerId !== event.pointerId) return;
+    draggingRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
     }
   }
 
@@ -581,7 +674,10 @@ export default function App() {
                   onClick={() => setActive(i => i - 1)}>‹</button>
                 <canvas key={selected.id + "-" + theme} ref={previewRef}
                   width={dimensions.width} height={dimensions.height}
-                  className="preview-canvas canvas-reveal" aria-label="Предпросмотр карточки" />
+                  className={"preview-canvas canvas-reveal" + (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
+                  onPointerDown={startPictureDrag} onPointerMove={dragPicture}
+                  onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
+                  aria-label="Предпросмотр карточки. Перетаскивай изображение по слайду." />
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
                   onClick={() => setActive(i => i + 1)}>›</button>
               </>

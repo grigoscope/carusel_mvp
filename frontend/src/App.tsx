@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, themes } from "./canvas";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
+import { loadSlideImage, optimizeImageFile } from "./images";
 import type { Language, Platform, Slide, ThemeName } from "./types";
 
 const DEMO_TOPIC = "5 ошибок начинающего Python-разработчика";
@@ -54,7 +55,12 @@ function loadDraft(): Draft {
         ? saved.slideCount! : 7,
       theme: Object.keys(themes).includes(saved.theme || "") ? saved.theme as ThemeName : "latte",
       handle: typeof saved.handle === "string" ? saved.handle.slice(0, 50) : initialDraft.handle,
-      slides: safeSlides.map((s, i) => ({ ...s, order: i + 1 }))
+      slides: safeSlides.map((s, i) => ({
+        ...s, order: i + 1,
+        image: typeof s.image === "string" && s.image.startsWith("data:image/jpeg;base64,") &&
+          s.image.length <= 1_600_000 ? s.image : undefined,
+        imageMode: s.imageMode === "background" ? "background" : "illustration"
+      }))
     };
   } catch {
     return initialDraft;
@@ -78,6 +84,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
+  const [imageBusy, setImageBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -95,9 +102,19 @@ export default function App() {
   }, [draft]);
 
   useEffect(() => {
-    if (selected && previewRef.current) {
-      drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle);
+    if (!selected || !previewRef.current) return;
+    let cancelled = false;
+    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle);
+    if (selected.image) {
+      void loadSlideImage(selected.image).then(image => {
+        if (!cancelled && previewRef.current) {
+          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image);
+        }
+      }).catch(() => {
+        if (!cancelled) setError("Не удалось отобразить изображение на слайде");
+      });
     }
+    return () => { cancelled = true; };
   }, [selected, platform, theme, active, slides.length, handle]);
 
   useEffect(() => {
@@ -132,6 +149,45 @@ export default function App() {
     setDraft(old => ({
       ...old,
       slides: old.slides.map((slide, index) => index === active ? { ...slide, [field]: value } : slide)
+    }));
+  }
+
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = event.currentTarget.files?.[0];
+    const input = event.currentTarget;
+    if (!file || !selected || imageBusy) return;
+    const targetId = selected.id;
+    setImageBusy(true);
+    setError("");
+    try {
+      const image = await optimizeImageFile(file);
+      setDraft(old => ({
+        ...old,
+        slides: old.slides.map(slide => slide.id === targetId
+          ? { ...slide, image, imageMode: slide.imageMode || "illustration" }
+          : slide)
+      }));
+      setNotice("Изображение добавлено. Оно хранится только в этом браузере.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось обработать изображение");
+    } finally {
+      input.value = "";
+      setImageBusy(false);
+    }
+  }
+
+  function changeImageMode(mode: "illustration" | "background"): void {
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map((slide, index) => index === active ? { ...slide, imageMode: mode } : slide)
+    }));
+  }
+
+  function clearImage(): void {
+    setDraft(old => ({
+      ...old,
+      slides: old.slides.map((slide, index) => index === active
+        ? { ...slide, image: undefined, imageMode: undefined } : slide)
     }));
   }
 
@@ -184,7 +240,8 @@ export default function App() {
     setError("");
     try {
       const canvas = document.createElement("canvas");
-      drawSlide(canvas, selected, platform, theme, active, slides.length, handle);
+      const artwork = selected.image ? await loadSlideImage(selected.image) : undefined;
+      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork);
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
     } catch (cause) {
@@ -203,7 +260,8 @@ export default function App() {
       for (let index = 0; index < slides.length; index++) {
         setExportProgress("Готовим слайды: " + (index + 1) + " / " + slides.length);
         const canvas = document.createElement("canvas");
-        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle);
+        const artwork = slides[index].image ? await loadSlideImage(slides[index].image!) : undefined;
+        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork);
         const blob = await canvasToBlob(canvas, format === "zip" ? "image/png" : "image/jpeg");
         images.push(new Uint8Array(await blob.arrayBuffer()));
         canvas.width = 0;
@@ -304,7 +362,7 @@ export default function App() {
             <label htmlFor="slideCount">Слайдов: {slideCount}</label>
             <input id="slideCount" type="range" min={3} max={12} value={slideCount}
               onChange={e => patch("slideCount", Number(e.target.value))} />
-            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy || !!exportBusy}>
+            <button className="btn btn-primary full" onClick={runGeneration} disabled={busy || imageBusy || !!exportBusy}>
               {busy ? "Собираем..." : "Собрать карусель →"}
             </button>
           </div>
@@ -389,6 +447,26 @@ export default function App() {
               <label htmlFor="slideBody">Основной текст</label>
               <textarea id="slideBody" rows={8} maxLength={1100} value={selected.body}
                 onChange={e => updateSelected("body", e.target.value)} />
+              <div className="image-editor">
+                <label htmlFor="slideArtwork">Своя иллюстрация или фото</label>
+                <input id="slideArtwork" type="file" accept="image/png,image/jpeg,image/webp"
+                  disabled={imageBusy || busy || !!exportBusy}
+                  onChange={event => { void uploadImage(event); }} />
+                <p className="help">{imageBusy ? "Подготавливаем изображение..." :
+                  "PNG, JPG или WEBP · до 8 МБ. Изображение оптимизируется и хранится в локальном черновике."}</p>
+                {selected.image && (
+                  <>
+                    <img className="uploaded-preview" src={selected.image} alt="Загруженное изображение для слайда" />
+                    <label htmlFor="imageMode">Как разместить</label>
+                    <select id="imageMode" value={selected.imageMode || "illustration"}
+                      onChange={event => changeImageMode(event.target.value as "illustration" | "background")}>
+                      <option value="illustration">Иллюстрация рядом с текстом</option>
+                      <option value="background">Фотография на фоне</option>
+                    </select>
+                    <button className="btn remove-image" type="button" onClick={clearImage}>Убрать изображение</button>
+                  </>
+                )}
+              </div>
               <div className="inspector-buttons">
                 <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>
                 <button className="btn" onClick={duplicate} disabled={slides.length >= 30}>Копия</button>

@@ -92,6 +92,24 @@ function drawText(
   return y;
 }
 
+/** Fill a rectangle without stretching a user-provided illustration. */
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D, image: HTMLImageElement,
+  x: number, y: number, width: number, height: number
+): void {
+  const sourceWidth = image.naturalWidth;
+  const sourceHeight = image.naturalHeight;
+  if (!sourceWidth || !sourceHeight) return;
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const croppedWidth = width / scale;
+  const croppedHeight = height / scale;
+  ctx.drawImage(
+    image,
+    (sourceWidth - croppedWidth) / 2, (sourceHeight - croppedHeight) / 2,
+    croppedWidth, croppedHeight, x, y, width, height
+  );
+}
+
 export function drawSlide(
   canvas: HTMLCanvasElement,
   slide: Slide,
@@ -99,7 +117,8 @@ export function drawSlide(
   theme: ThemeName,
   index: number,
   total: number,
-  handle: string
+  handle: string,
+  illustration?: HTMLImageElement
 ): void {
   const { width, height } = canvasDimensions(platform);
   canvas.width = width;
@@ -118,6 +137,12 @@ export function drawSlide(
     ctx.fillStyle = p.background;
   }
   ctx.fillRect(0, 0, width, height);
+  if (illustration && slide.imageMode === "background") {
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    drawCoverImage(ctx, illustration, 0, 0, width, height);
+    ctx.restore();
+  }
   if (p.frame) {
     ctx.strokeStyle = p.accent;
     ctx.lineWidth = 3;
@@ -164,7 +189,23 @@ export function drawSlide(
   ctx.fillStyle = p.muted;
   const bodyTop = titleEnd + 80;
   const availableLines = Math.max(1, Math.floor((height - 210 - bodyTop) / 43));
-  drawText(ctx, slide.body, pad, bodyTop, usable, 32, 43, availableLines, 400);
+  const hasInsetImage = !!illustration && slide.imageMode !== "background";
+  const bodyWidth = hasInsetImage ? usable - 340 : usable;
+  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, 32, 43, availableLines, 400);
+  if (hasInsetImage && illustration) {
+    const x = width - pad - 310;
+    const y = Math.max(bodyTop - 24, height * 0.50);
+    const imageHeight = Math.max(120, Math.min(300, height - 175 - y));
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, 310, imageHeight, 24);
+    ctx.clip();
+    drawCoverImage(ctx, illustration, x, y, 310, imageHeight);
+    ctx.restore();
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(x, y, 310, imageHeight);
+  }
 
   ctx.strokeStyle = p.muted;
   ctx.globalAlpha = 0.32;

@@ -10,6 +10,8 @@ export interface Slide {
   eyebrow: string;
   title: string;
   body: string;
+  image?: string;
+  imageMode?: "illustration" | "background";
 }
 
 export interface GenerateResponse {

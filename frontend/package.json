@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test:export": "tsc src/export.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/export.test.mjs",
     "test:themes": "tsc src/canvas.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/themes.test.mjs",
-    "test:images": "tsc src/images.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/images.test.mjs"
+    "test:images": "tsc src/images.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/images.test.mjs",
+    "test:projects": "tsc src/projectStore.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/projects.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

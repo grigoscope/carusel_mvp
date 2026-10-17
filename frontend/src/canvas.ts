@@ -1,5 +1,5 @@
 import type { Platform, Slide, ThemeName } from "./types";
-import { formatDimensions } from "./platformFormats";
+import { formatDimensions } from "./platformFormats.js";
 
 export interface Palette {
   background: string;

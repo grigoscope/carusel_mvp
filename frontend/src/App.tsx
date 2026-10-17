@@ -131,6 +131,11 @@ export default function App() {
   }, [selected, platform, theme, active, slides.length, handle]);
 
   useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  }, [projectId, step]);
+
+  useEffect(() => {
     const closeOnOutside = (event: PointerEvent) => {
       if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
         exportMenuRef.current.open = false;
@@ -522,8 +527,9 @@ export default function App() {
               <>
                 <button className="nav-button" aria-label="Предыдущий слайд" disabled={active === 0}
                   onClick={() => setActive(i => i - 1)}>‹</button>
-                <canvas ref={previewRef} width={dimensions.width} height={dimensions.height}
-                  className="preview-canvas" aria-label="Предпросмотр карточки" />
+                <canvas key={selected.id + "-" + theme} ref={previewRef}
+                  width={dimensions.width} height={dimensions.height}
+                  className="preview-canvas canvas-reveal" aria-label="Предпросмотр карточки" />
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
                   onClick={() => setActive(i => i + 1)}>›</button>
               </>

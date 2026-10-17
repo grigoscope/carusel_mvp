@@ -2,7 +2,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-Platform = Literal["instagram_portrait", "instagram_square", "linkedin"]
+Platform = Literal[
+    "instagram_portrait", "instagram_square", "instagram_stories", "linkedin",
+    "telegram_post", "telegram_stories", "threads_post", "facebook_post",
+    "facebook_stories", "youtube_thumbnail", "youtube_shorts", "custom"
+]
 Language = Literal["ru", "en"]
 SlideRole = Literal["cover", "content", "closing"]
 
@@ -13,6 +17,8 @@ class GenerateRequest(BaseModel):
     slide_count: int = Field(default=7, ge=3, le=12)
     platform: Platform = "instagram_portrait"
     language: Language = "ru"
+    closing_title: str | None = Field(default=None, max_length=250)
+    closing_body: str | None = Field(default=None, max_length=1100)
 
     @field_validator("topic", "source_text")
     @classmethod

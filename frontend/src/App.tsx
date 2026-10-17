@@ -30,7 +30,7 @@ const initialDraft: Draft = {
   platform: "instagram_portrait",
   language: "ru",
   slideCount: 7,
-  theme: "paper",
+  theme: "latte",
   handle: "@your.handle",
   slides: []
 };
@@ -52,7 +52,7 @@ function loadDraft(): Draft {
       language: saved.language === "en" ? "en" : "ru",
       slideCount: Number.isInteger(saved.slideCount) && (saved.slideCount ?? 0) >= 3 && (saved.slideCount ?? 0) <= 12
         ? saved.slideCount! : 7,
-      theme: Object.keys(themes).includes(saved.theme || "") ? saved.theme as ThemeName : "midnight",
+      theme: Object.keys(themes).includes(saved.theme || "") ? saved.theme as ThemeName : "latte",
       handle: typeof saved.handle === "string" ? saved.handle.slice(0, 50) : initialDraft.handle,
       slides: safeSlides.map((s, i) => ({ ...s, order: i + 1 }))
     };
@@ -318,9 +318,11 @@ export default function App() {
                   className={`theme-button ${theme === name ? "chosen" : ""}`}
                   onClick={() => patch("theme", name)}>
                   <span className="theme-sample" style={{
-                    background: themes[name].background, color: themes[name].foreground
+                    background: themes[name].gradient
+                      ? `linear-gradient(135deg, ${themes[name].gradient.from}, ${themes[name].gradient.to})`
+                      : themes[name].background, color: themes[name].foreground
                   }}>Aa<span style={{ background: themes[name].accent }} /></span>
-                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial" } as Record<ThemeName, string>)[name]}</strong>
+                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial", latte: "Latte", clay: "Clay", sage: "Sage", sunset: "Sunset", ocean: "Ocean", aurora: "Aurora" } as Record<ThemeName, string>)[name]}</strong>
                 </button>
               ))}
             </div>

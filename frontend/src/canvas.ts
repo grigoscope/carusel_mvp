@@ -5,13 +5,30 @@ export interface Palette {
   foreground: string;
   muted: string;
   accent: string;
+  gradient?: { from: string; to: string };
+  frame?: boolean;
 }
 
 export const themes: Record<ThemeName, Palette> = {
   midnight: { background: "#161527", foreground: "#f6f1ff", muted: "#b3afca", accent: "#c5adff" },
   paper: { background: "#f4efe6", foreground: "#201f1c", muted: "#777067", accent: "#dd654c" },
   electric: { background: "#c1fa66", foreground: "#1b2b23", muted: "#46624f", accent: "#244aa4" },
-  editorial: { background: "#753f55", foreground: "#fff1e3", muted: "#efc8b4", accent: "#ffc59b" }
+  editorial: { background: "#753f55", foreground: "#fff1e3", muted: "#efc8b4", accent: "#ffc59b" },
+  latte: { background: "#e9d0b2", foreground: "#51362b", muted: "#775b4c", accent: "#9c654a" },
+  clay: { background: "#f6e8d5", foreground: "#654035", muted: "#9d7460", accent: "#bb7658", frame: true },
+  sage: { background: "#e2e9d9", foreground: "#31493e", muted: "#617464", accent: "#829b78", frame: true },
+  sunset: {
+    background: "#eeb77f", foreground: "#392c37", muted: "#533940", accent: "#ffead7",
+    gradient: { from: "#f7d49b", to: "#c17c83" }
+  },
+  ocean: {
+    background: "#174d64", foreground: "#fff8eb", muted: "#c0d9dc", accent: "#f0c59c",
+    gradient: { from: "#14808a", to: "#132948" }
+  },
+  aurora: {
+    background: "#523c75", foreground: "#fff8f3", muted: "#e4d7eb", accent: "#ffd1ba",
+    gradient: { from: "#392d6a", to: "#b56591" }
+  }
 };
 
 export function canvasDimensions(platform: Platform) {
@@ -92,8 +109,22 @@ export function drawSlide(
   const p = themes[theme];
   const pad = 94;
   const usable = width - pad * 2;
-  ctx.fillStyle = p.background;
+  if (p.gradient) {
+    const background = ctx.createLinearGradient(0, 0, width, height);
+    background.addColorStop(0, p.gradient.from);
+    background.addColorStop(1, p.gradient.to);
+    ctx.fillStyle = background;
+  } else {
+    ctx.fillStyle = p.background;
+  }
   ctx.fillRect(0, 0, width, height);
+  if (p.frame) {
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.47;
+    ctx.strokeRect(39, 39, width - 78, height - 78);
+    ctx.globalAlpha = 1;
+  }
   ctx.globalAlpha = 0.1;
   ctx.strokeStyle = p.accent;
   ctx.lineWidth = 2;

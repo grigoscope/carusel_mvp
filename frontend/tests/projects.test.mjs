@@ -17,6 +17,35 @@ test("empty project starts at the idea step with no fabricated slides", () => {
   assert.equal(canProceed(project.draft), false);
 });
 
+test("new project and legacy migration work without crypto.randomUUID (HTTP IP)", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: { getRandomValues: bytes => { bytes.fill(0x42); return bytes; } }
+  });
+  try {
+    const project = createProject();
+    assert.match(project.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    saved.clear();
+    saved.set("carusel_draft_v1", JSON.stringify({ topic: "Черновик", source: "Достаточный текст" }));
+    assert.equal(readProjects()[0].draft.topic, "Черновик");
+  } finally {
+    if (original) Object.defineProperty(globalThis, "crypto", original);
+    else delete globalThis.crypto;
+  }
+});
+
+test("new project still works in restricted webviews without window.crypto", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Object.defineProperty(globalThis, "crypto", { configurable: true, value: undefined });
+  try {
+    assert.match(createProject().id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "crypto", original);
+    else delete globalThis.crypto;
+  }
+});
+
 test("idea requires topic and meaningful description", () => {
   const draft = emptyDraft();
   draft.topic = "Про IT";

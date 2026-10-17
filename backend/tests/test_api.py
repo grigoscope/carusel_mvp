@@ -84,3 +84,25 @@ def test_bullets_and_numbered_lists():
     data = response.json()
     assert data["slides"][1]["title"] == "First idea"
     assert data["slides"][2]["title"] == "Second idea"
+
+def test_social_platforms_and_custom_conclusion():
+    for platform in [
+        "instagram_stories", "telegram_post", "telegram_stories", "threads_post",
+        "facebook_post", "facebook_stories", "youtube_thumbnail", "youtube_shorts", "custom",
+    ]:
+        response = client.post("/api/v1/carousels/generate", json={
+            **EXAMPLE, "platform": platform,
+            "closing_title": "Спасибо за прочтение", "closing_body": "Поделитесь с другом!",
+        })
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["platform"] == platform
+        assert payload["slides"][-1]["title"] == "Спасибо за прочтение"
+        assert payload["slides"][-1]["body"] == "Поделитесь с другом!"
+
+
+def test_reject_oversized_conclusion_text():
+    response = client.post("/api/v1/carousels/generate", json={
+        **EXAMPLE, "closing_title": "X" * 251,
+    })
+    assert response.status_code == 422

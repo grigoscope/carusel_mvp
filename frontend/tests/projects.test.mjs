@@ -46,6 +46,27 @@ test("new project still works in restricted webviews without window.crypto", () 
   }
 });
 
+test("new formats, image placement and closing text survive local persistence", () => {
+  saved.clear();
+  const project = createProject();
+  project.draft.platform = "custom";
+  project.draft.ratioWidth = 7;
+  project.draft.ratioHeight = 13;
+  project.draft.closingTitle = "Задай вопрос";
+  project.draft.closingBody = "Напиши свой ответ";
+  project.draft.slides = [{
+    id: "dragged", order: 1, role: "cover", eyebrow: "Обложка", title: "Текст", body: "Описание",
+    imageX: .35, imageY: .62, imageScale: .41
+  }];
+  persistProjects([project]);
+  const result = readProjects()[0].draft;
+  assert.equal(result.platform, "custom");
+  assert.deepEqual([result.ratioWidth, result.ratioHeight], [7, 13]);
+  assert.equal(result.closingTitle, "Задай вопрос");
+  assert.equal(result.closingBody, "Напиши свой ответ");
+  assert.deepEqual([result.slides[0].imageX, result.slides[0].imageY, result.slides[0].imageScale], [.35, .62, .41]);
+});
+
 test("idea requires topic and meaningful description", () => {
   const draft = emptyDraft();
   draft.topic = "Про IT";

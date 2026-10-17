@@ -67,6 +67,21 @@ test("new formats, image placement and closing text survive local persistence", 
   assert.deepEqual([result.slides[0].imageX, result.slides[0].imageY, result.slides[0].imageScale], [.35, .62, .41]);
 });
 
+test("transparent PNG survives saving and loading without losing alpha format", () => {
+  saved.clear();
+  const project = createProject();
+  const transparentPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+  project.draft.slides = [{
+    id: "alpha", order: 1, role: "cover", eyebrow: "КАРУСЕЛЬ",
+    title: "PNG после удаления фона", body: "Объект на прозрачном фоне",
+    image: transparentPng, imageMode: "illustration", imageX: .33, imageY: .42, imageScale: .5
+  }];
+  assert.equal(persistProjects([project]), true);
+  const restored = readProjects()[0].draft.slides[0];
+  assert.equal(restored.image, transparentPng);
+  assert.deepEqual([restored.imageX, restored.imageY, restored.imageScale], [.33, .42, .5]);
+});
+
 test("idea requires topic and meaningful description", () => {
   const draft = emptyDraft();
   draft.topic = "Про IT";

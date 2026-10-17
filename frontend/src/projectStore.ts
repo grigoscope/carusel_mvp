@@ -72,7 +72,8 @@ export function sanitizeDraft(value: unknown): Draft {
       body: String(item.body).slice(0, 1100),
       eyebrow: String(item.eyebrow).slice(0, 100),
       image: typeof item.image === "string" &&
-        item.image.startsWith("data:image/jpeg;base64,") &&
+        (item.image.startsWith("data:image/jpeg;base64,") ||
+         item.image.startsWith("data:image/png;base64,")) &&
         item.image.length <= 1_600_000 ? item.image : undefined,
       imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const,
       imageX: typeof item.imageX === "number" && Number.isFinite(item.imageX)

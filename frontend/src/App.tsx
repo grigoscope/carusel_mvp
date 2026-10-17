@@ -97,7 +97,7 @@ export default function App() {
     try {
       localStorage.setItem("carusel_draft_v1", JSON.stringify(draft));
     } catch {
-      // Storage may be disabled; the editor remains usable for this session.
+      setError("Не удалось сохранить черновик в браузере. Экспортируй слайды до закрытия страницы.");
     }
   }, [draft]);
 
@@ -161,6 +161,12 @@ export default function App() {
     setError("");
     try {
       const image = await optimizeImageFile(file);
+      const otherImagesSize = draft.slides.reduce(
+        (size, slide) => size + (slide.id === targetId ? 0 : (slide.image?.length || 0)), 0
+      );
+      if (otherImagesSize + image.length > 3_600_000) {
+        throw new Error("В черновике слишком много изображений. Удали часть перед загрузкой нового.");
+      }
       setDraft(old => ({
         ...old,
         slides: old.slides.map(slide => slide.id === targetId

@@ -726,8 +726,10 @@ export default function App() {
                 <input id="slideArtwork" type="file" accept="image/png,image/jpeg,image/webp"
                   disabled={imageBusy || busy || !!exportBusy}
                   onChange={event => { void uploadImage(event); }} />
+                <button type="button" className="btn full paste-picture" onClick={() => void pasteFromClipboard()}
+                  disabled={imageBusy || busy || !!exportBusy}>Вставить изображение из буфера</button>
                 <p className="help">{imageBusy ? "Подготавливаем изображение..." :
-                  "PNG, JPG или WEBP · до 8 МБ. Изображение оптимизируется и хранится в локальном черновике."}</p>
+                  "Можно также скопировать изображение и нажать Ctrl+V (на Mac — Cmd+V). PNG, JPG и WEBP до 8 МБ."}</p>
                 {selected.image && (
                   <>
                     <img className="uploaded-preview" src={selected.image} alt="Загруженное изображение для слайда" />
@@ -737,6 +739,13 @@ export default function App() {
                       <option value="illustration">Иллюстрация рядом с текстом</option>
                       <option value="background">Фотография на фоне</option>
                     </select>
+                    {selected.imageMode !== "background" && <>
+                      <p className="help">Перетащи изображение мышью или пальцем прямо по слайду.</p>
+                      <label htmlFor="pictureSize">Размер изображения: {Math.round((selected.imageScale ?? .29) * 100)}%</label>
+                      <input id="pictureSize" type="range" min={16} max={75} step={1}
+                        value={Math.round((selected.imageScale ?? .29) * 100)}
+                        onChange={event => changePictureSize(Number(event.target.value) / 100)} />
+                    </>}
                     <button className="btn remove-image" type="button" onClick={clearImage}>Убрать изображение</button>
                   </>
                 )}

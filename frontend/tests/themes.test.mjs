@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { drawSlide, themes, canvasDimensions } from "../.tmp-tests/canvas.js";
+
+const slide = {
+  id: "test", order: 1, role: "content", eyebrow: "IDEA",
+  title: "A warm carousel", body: "A short sample for theme testing."
+};
+
+function mockCanvas() {
+  const result = { gradients: [], frames: 0, fills: 0 };
+  const ctx = {
+    fillStyle: "",
+    strokeStyle: "",
+    globalAlpha: 1,
+    textAlign: "left",
+    lineWidth: 1,
+    font: "",
+    fillRect() { result.fills++; },
+    strokeRect() { result.frames++; },
+    createLinearGradient() {
+      const stops = [];
+      result.gradients.push(stops);
+      return { addColorStop(position, color) { stops.push([position, color]); } };
+    },
+    beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {}, fillText() {},
+    measureText(text) { return { width: String(text).length * 10 }; }
+  };
+  return { canvas: { width: 0, height: 0, getContext() { return ctx; } }, result };
+}
+
+test("ten themes exist and all have valid color tokens", () => {
+  assert.equal(Object.keys(themes).length, 10);
+  for (const palette of Object.values(themes)) {
+    for (const key of ["background", "foreground", "muted", "accent"]) {
+      assert.match(palette[key], /^#[0-9a-f]{6}$/i);
+    }
+  }
+});
+
+test("gradient themes actually render Canvas gradients", () => {
+  for (const name of ["sunset", "ocean", "aurora"]) {
+    const { canvas, result } = mockCanvas();
+    drawSlide(canvas, slide, "instagram_portrait", name, 0, 3, "@demo");
+    assert.equal(result.gradients.length, 1, name);
+    assert.deepEqual(result.gradients[0], [
+      [0, themes[name].gradient.from], [1, themes[name].gradient.to]
+    ]);
+    assert.deepEqual([canvas.width, canvas.height], [1080, 1350]);
+  }
+});
+
+test("framed themes draw a decorative boundary", () => {
+  for (const name of ["clay", "sage"]) {
+    const { canvas, result } = mockCanvas();
+    drawSlide(canvas, slide, "instagram_square", name, 0, 3, "@demo");
+    assert.equal(result.frames, 1, name);
+    assert.deepEqual([canvas.width, canvas.height], [1080, 1080]);
+  }
+});
+
+test("original themes still render without gradient or frame", () => {
+  const { canvas, result } = mockCanvas();
+  drawSlide(canvas, slide, "instagram_square", "paper", 0, 3, "@demo");
+  assert.equal(result.gradients.length, 0);
+  assert.equal(result.frames, 0);
+  assert.ok(result.fills > 0);
+  assert.deepEqual(canvasDimensions("linkedin"), { width: 1080, height: 1350 });
+});

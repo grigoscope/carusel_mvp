@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:export": "tsc src/export.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/export.test.mjs"
+    "test:export": "tsc src/export.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/export.test.mjs",
+    "test:themes": "tsc src/canvas.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/themes.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

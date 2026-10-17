@@ -185,30 +185,39 @@ export function drawSlide(
 
   const isCover = slide.role === "cover";
   const isClosing = slide.role === "closing";
-  const headlineTop = isCover ? height * 0.30 : isClosing ? height * 0.37 : 292;
-  const titleSize = isCover ? 90 : isClosing ? 77 : 70;
-  const titleLines = isCover ? 6 : 5;
+  // Wide formats (YouTube 16:9) need a compact typography scale to keep
+  // both the headline and description clear of the footer.
+  const compact = height < 950;
+  const headlineTop = compact
+    ? height * (isCover ? .27 : isClosing ? .25 : .20)
+    : isCover ? height * .30 : isClosing ? height * .37 : 292;
+  const titleSize = compact ? (isCover ? 61 : 49) : isCover ? 90 : isClosing ? 77 : 70;
+  const titleLines = compact ? 3 : isCover ? 6 : 5;
   ctx.fillStyle = p.foreground;
 
   // Scale long headlines down before rendering, so text remains inside the safe area.
   let fitted = titleSize;
-  while (fitted > 38) {
+  while (fitted > (compact ? 30 : 38)) {
     ctx.font = `bold ${fitted}px Arial, sans-serif`;
     if (linesFor(ctx, slide.title || "Без заголовка", usable).length <= titleLines) break;
     fitted -= 4;
   }
   const titleEnd = drawText(
     ctx, slide.title || "Без заголовка", pad, headlineTop,
-    usable, fitted, fitted * 1.18, titleLines, 800
+    usable, fitted, fitted * (compact ? 1.12 : 1.18), titleLines, 800
   );
   ctx.fillStyle = p.accent;
   ctx.fillRect(pad, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
-  const bodyTop = titleEnd + 80;
-  const availableLines = Math.max(1, Math.floor((height - 210 - bodyTop) / 43));
+  const bodyTop = titleEnd + (compact ? 40 : 80);
+  const bodySize = compact ? 23 : 32;
+  const bodyLineHeight = compact ? 31 : 43;
+  const availableLines = Math.max(1, Math.floor(
+    (height - (compact ? 178 : 210) - bodyTop) / bodyLineHeight
+  ));
   const hasInsetImage = !!illustration && slide.imageMode !== "background";
-  const bodyWidth = hasInsetImage ? usable - 340 : usable;
-  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, 32, 43, availableLines, 400);
+  const bodyWidth = hasInsetImage ? Math.max(160, usable - 340) : usable;
+  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, bodySize, bodyLineHeight, availableLines, 400);
   if (hasInsetImage && illustration) {
     const bounds = illustrationBounds(slide, width, height, illustration);
     ctx.save();

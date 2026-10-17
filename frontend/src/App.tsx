@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { generateCarousel } from "./api";
-import { canvasDimensions, drawSlide, themes } from "./canvas";
+import { canvasDimensions, drawSlide, illustrationBounds, themes } from "./canvas";
+import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
-import type { Language, Platform, Slide, ThemeName } from "./types";
+import type { Platform, Slide, ThemeName } from "./types";
 
 type FlowStep = 0 | 1 | 2;
+const CLOSING_PRESETS = [
+  { label: "Сохранить", title: "Сохраните, чтобы не потерять", body: "Возвращайтесь к этим советам, когда они понадобятся." },
+  { label: "Вопрос аудитории", title: "А как поступаете вы?", body: "Расскажите о своём опыте в комментариях." },
+  { label: "Подписка", title: "Продолжим в следующем посте?", body: "Подпишитесь, чтобы не пропустить продолжение." },
+  { label: "Свой вариант", title: "", body: "" }
+] as const;
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -24,6 +31,7 @@ export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
+  const [ideaTab, setIdeaTab] = useState<"content" | "closing">("content");
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
@@ -34,10 +42,12 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
+  const loadedArtworkRef = useRef<HTMLImageElement | null>(null);
+  const draggingRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
-  const { slides, topic, source, slideCount, platform, language, theme, handle } = draft;
+  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
   const selected = slides[active];
-  const dimensions = canvasDimensions(platform);
+  const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
 
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
@@ -77,6 +87,7 @@ export default function App() {
     setProjectId(project.id);
     setActive(0);
     setStep(project.draft.slides.length ? 2 : 0);
+    setIdeaTab("content");
     setError("");
     setNotice("");
     closeExportMenu();
@@ -96,6 +107,7 @@ export default function App() {
   function backToDashboard(): void {
     setProjectId(null);
     setStep(0);
+    setIdeaTab("content");
     setError("");
     setNotice("");
     closeExportMenu();
@@ -122,18 +134,20 @@ export default function App() {
   useEffect(() => {
     if (!selected || !previewRef.current) return;
     let cancelled = false;
-    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle);
+    loadedArtworkRef.current = null;
+    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, undefined, dimensions);
     if (selected.image) {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image);
+          loadedArtworkRef.current = image;
+          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions);
         }
       }).catch(() => {
         if (!cancelled) setError("Не удалось отобразить изображение на слайде");
       });
     }
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step]);
+  }, [selected, platform, theme, active, slides.length, handle, step, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -251,8 +265,10 @@ export default function App() {
     setError("");
     setNotice("");
     try {
+      const points = source.split(/\r?\n/).filter(line => line.trim()).length;
       const response = await generateCarousel({
-        topic, source_text: source, slide_count: slideCount, platform, language
+        topic, source_text: source, slide_count: Math.min(12, Math.max(3, points + 2)),
+        platform, language: "ru", closing_title: closingTitle.trim(), closing_body: closingBody.trim()
       });
       setDraft(old => ({ ...old, slides: response.slides }));
       setActive(0);
@@ -271,7 +287,7 @@ export default function App() {
     try {
       const canvas = document.createElement("canvas");
       const artwork = selected.image ? await loadSlideImage(selected.image) : undefined;
-      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork);
+      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork, dimensions);
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
     } catch (cause) {
@@ -291,7 +307,7 @@ export default function App() {
         setExportProgress("Готовим слайды: " + (index + 1) + " / " + slides.length);
         const canvas = document.createElement("canvas");
         const artwork = slides[index].image ? await loadSlideImage(slides[index].image!) : undefined;
-        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork);
+        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork, dimensions);
         const blob = await canvasToBlob(canvas, format === "zip" ? "image/png" : "image/jpeg");
         images.push(new Uint8Array(await blob.arrayBuffer()));
         canvas.width = 0;

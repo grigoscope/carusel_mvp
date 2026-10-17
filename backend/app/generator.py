@@ -70,8 +70,8 @@ def generate_carousel(data: GenerateRequest) -> GenerateResponse:
             order=len(slides) + 1,
             role="closing",
             eyebrow="YOUR TURN" if data.language == "en" else "ВАШ ХОД",
-            title="What will you try first?" if data.language == "en" else "Что попробуете первым?",
-            body="Save this post for later." if data.language == "en" else "Сохраните пост, чтобы не потерять.",
+            title=data.closing_title or ("What will you try first?" if data.language == "en" else "Что попробуете первым?"),
+            body=data.closing_body or ("Save this post for later." if data.language == "en" else "Сохраните пост, чтобы не потерять."),
         )
     )
     return GenerateResponse(

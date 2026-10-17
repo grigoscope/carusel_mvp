@@ -758,7 +758,14 @@ export default function App() {
         {step === 2 && <main className="preview-area">
           <div className="preview-heading">
             <div><div className="kicker">ПРЕДПРОСМОТР</div><h1>Твоя карусель<span className="heading-period">.</span></h1><p className="preview-subtitle">Редактируй, листай и сохраняй результат.</p></div>
-            <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
+            <div className="preview-header-controls">
+              {selected && <button type="button" className="btn preview-paste-action"
+                disabled={imageBusy || busy || !!exportBusy}
+                onClick={() => void pasteFromClipboard()}>
+                <span aria-hidden="true">＋</span> Вставить фото
+              </button>}
+              <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
+            </div>
           </div>
           {error && <div className="message message-error" role="alert">{error}</div>}
           {storageWarning && <div className="message message-error" role="alert">
@@ -770,12 +777,45 @@ export default function App() {
               <>
                 <button className="nav-button" aria-label="Предыдущий слайд" disabled={active === 0}
                   onClick={() => setActive(i => i - 1)}>‹</button>
-                <canvas key={selected.id + "-" + theme} ref={previewRef}
-                  width={dimensions.width} height={dimensions.height}
-                  className={"preview-canvas canvas-reveal" + (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
-                  onPointerDown={startPictureDrag} onPointerMove={dragPicture}
-                  onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
-                  aria-label="Предпросмотр карточки. Перетаскивай изображение по слайду." />
+                <div className="preview-surface" style={{
+                  aspectRatio: `${dimensions.width} / ${dimensions.height}`,
+                  width: `min(calc(100% - var(--canvas-nav-room, 114px)), ${Math.round(690*displayRatio)}px, ${(61*displayRatio).toFixed(3)}vh)`
+                }}
+                  onDragOver={event => event.preventDefault()}
+                  onDrop={event => {
+                    event.preventDefault();
+                    const file = Array.from(event.dataTransfer.files).find(item => item.type.startsWith("image/"));
+                    if (file && selected) void insertImage(file, selected.id);
+                  }}>
+                  <canvas key={selected.id + "-" + theme} ref={previewRef}
+                    width={dimensions.width} height={dimensions.height}
+                    className={"preview-canvas canvas-reveal surface-canvas" +
+                      (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
+                    onPointerDown={startPictureDrag} onPointerMove={dragPicture}
+                    onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
+                    aria-label="Предпросмотр карточки. Нажми на изображение для редактирования." />
+                  {artworkSelected && picture && selectionStyle && (
+                    <div className="image-selection" style={selectionStyle} aria-label="Выделенная фотография">
+                      <div className={"image-floating-toolbar" + (picture.y < 120 ? " toolbar-bottom" : "")}>
+                        <button type="button" disabled={imageBusy} onClick={() => void removeBackground()}>
+                          {imageBusy ? "Обработка..." : "Убрать фон"}
+                        </button>
+                        {undoBackgroundRef.current?.slideId === selected.id &&
+                          undoBackgroundRef.current.image !== selected.image &&
+                          <button type="button" onClick={undoBackgroundRemoval}>Отменить</button>}
+                        <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
+                      </div>
+                      {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (
+                        <button key={corner} type="button"
+                          className={`image-resize-handle handle-${corner}`}
+                          aria-label={"Изменить размер фото: " + corner}
+                          onPointerDown={event => startResize(event, corner)}
+                          onPointerMove={onResize}
+                          onPointerUp={endResize} onPointerCancel={endResize} />
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
                   onClick={() => setActive(i => i + 1)}>›</button>
               </>
@@ -819,35 +859,6 @@ export default function App() {
               <label htmlFor="slideBody">Основной текст</label>
               <textarea id="slideBody" rows={8} maxLength={1100} value={selected.body}
                 onChange={e => updateSelected("body", e.target.value)} />
-              <div className="image-editor">
-                <label htmlFor="slideArtwork">Своя иллюстрация или фото</label>
-                <input id="slideArtwork" type="file" accept="image/png,image/jpeg,image/webp"
-                  disabled={imageBusy || busy || !!exportBusy}
-                  onChange={event => { void uploadImage(event); }} />
-                <button type="button" className="btn full paste-picture" onClick={() => void pasteFromClipboard()}
-                  disabled={imageBusy || busy || !!exportBusy}>Вставить изображение из буфера</button>
-                <p className="help">{imageBusy ? "Подготавливаем изображение..." :
-                  "Можно также скопировать изображение и нажать Ctrl+V (на Mac — Cmd+V). PNG, JPG и WEBP до 8 МБ."}</p>
-                {selected.image && (
-                  <>
-                    <img className="uploaded-preview" src={selected.image} alt="Загруженное изображение для слайда" />
-                    <label htmlFor="imageMode">Как разместить</label>
-                    <select id="imageMode" value={selected.imageMode || "illustration"}
-                      onChange={event => changeImageMode(event.target.value as "illustration" | "background")}>
-                      <option value="illustration">Иллюстрация рядом с текстом</option>
-                      <option value="background">Фотография на фоне</option>
-                    </select>
-                    {selected.imageMode !== "background" && <>
-                      <p className="help">Перетащи изображение мышью или пальцем прямо по слайду.</p>
-                      <label htmlFor="pictureSize">Размер изображения: {Math.round((selected.imageScale ?? .29) * 100)}%</label>
-                      <input id="pictureSize" type="range" min={16} max={75} step={1}
-                        value={Math.round((selected.imageScale ?? .29) * 100)}
-                        onChange={event => changePictureSize(Number(event.target.value) / 100)} />
-                    </>}
-                    <button className="btn remove-image" type="button" onClick={clearImage}>Убрать изображение</button>
-                  </>
-                )}
-              </div>
               <div className="inspector-buttons">
                 <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>
                 <button className="btn" onClick={duplicate} disabled={slides.length >= 30}>Копия</button>

@@ -40,6 +40,7 @@ echo "==> Frontend dependencies / TypeScript / production build"
   fi
   npm run test:export
   npm run test:themes
+  npm run test:images
   npm run build
 )
 

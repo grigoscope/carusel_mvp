@@ -8,7 +8,7 @@ const slide = {
 };
 
 function mockCanvas() {
-  const result = { gradients: [], frames: 0, fills: 0 };
+  const result = { gradients: [], frames: 0, fills: 0, images: 0 };
   const ctx = {
     fillStyle: "",
     strokeStyle: "",
@@ -24,6 +24,7 @@ function mockCanvas() {
       return { addColorStop(position, color) { stops.push([position, color]); } };
     },
     beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {}, fillText() {},
+    save() {}, restore() {}, roundRect() {}, clip() {}, drawImage() { result.images++; },
     measureText(text) { return { width: String(text).length * 10 }; }
   };
   return { canvas: { width: 0, height: 0, getContext() { return ctx; } }, result };
@@ -66,4 +67,13 @@ test("original themes still render without gradient or frame", () => {
   assert.equal(result.frames, 0);
   assert.ok(result.fills > 0);
   assert.deepEqual(canvasDimensions("linkedin"), { width: 1080, height: 1350 });
+});
+
+test("user illustrations render in both inset and photo-background modes", () => {
+  const image = { naturalWidth: 1280, naturalHeight: 720 };
+  for (const mode of ["illustration", "background"]) {
+    const { canvas, result } = mockCanvas();
+    drawSlide(canvas, { ...slide, imageMode: mode }, "instagram_portrait", "latte", 0, 3, "@demo", image);
+    assert.equal(result.images, 1, mode);
+  }
 });

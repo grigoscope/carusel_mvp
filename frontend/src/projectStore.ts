@@ -78,9 +78,41 @@ export function sanitizeDraft(value: unknown): Draft {
   };
 }
 
+/**
+ * Project IDs are local identifiers, not authentication tokens.
+ * crypto.randomUUID() is unavailable on plain HTTP IP / Tailnet URLs
+ * in some browsers. getRandomValues works in those contexts and makes
+ * the same RFC4122 v4 UUID. Last resort supports restricted webviews.
+ */
+export function createLocalId(): string {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch {
+    // Continue to a compatible UUID generator.
+  }
+  const bytes = new Uint8Array(16);
+  try {
+    if (typeof globalThis.crypto?.getRandomValues === "function") {
+      globalThis.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+  } catch {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0"));
+  return hex.slice(0, 4).join("") + "-" + hex.slice(4, 6).join("") + "-" +
+    hex.slice(6, 8).join("") + "-" + hex.slice(8, 10).join("") + "-" +
+    hex.slice(10).join("");
+}
+
 export function createProject(): LocalProject {
   const now = Date.now();
-  return { id: crypto.randomUUID(), createdAt: now, updatedAt: now, draft: emptyDraft() };
+  return { id: createLocalId(), createdAt: now, updatedAt: now, draft: emptyDraft() };
 }
 
 /** Existing single-draft users keep their previous texts, theme and images on upgrade. */
@@ -108,7 +140,7 @@ export function readProjects(): LocalProject[] {
       const parsed: unknown = JSON.parse(old);
       if (isObject(parsed)) {
         const now = Date.now();
-        return [{ id: crypto.randomUUID(), createdAt: now, updatedAt: now, draft: sanitizeDraft(parsed) }];
+        return [{ id: createLocalId(), createdAt: now, updatedAt: now, draft: sanitizeDraft(parsed) }];
       }
     }
   } catch {

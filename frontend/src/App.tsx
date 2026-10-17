@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, illustrationBounds, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
-import { loadSlideImage, optimizeImageFile } from "./images";
+import { loadSlideImage, optimizeImageFile, removeImageBackground } from "./images";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName } from "./types";
@@ -39,15 +39,34 @@ export default function App() {
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
+  const [artworkSelected, setArtworkSelected] = useState(false);
+  const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
+  const undoBackgroundRef = useRef<{slideId: string; image: string} | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
   const loadedArtworkRef = useRef<HTMLImageElement | null>(null);
   const draggingRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
+  const resizingRef = useRef<{
+    pointerId: number; corner: string; startX: number; startY: number;
+    startScale: number; x: number; y: number; width: number; height: number;
+  } | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
   const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
   const selected = slides[active];
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
+  const displayRatio = dimensions.width / dimensions.height;
+  const imageForBounds = artworkMetrics?.src === selected?.image
+    ? { naturalWidth: artworkMetrics.width, naturalHeight: artworkMetrics.height } : undefined;
+  const picture = selected?.image && selected.imageMode !== "background"
+    ? illustrationBounds(selected, dimensions.width, dimensions.height, imageForBounds)
+    : null;
+  const selectionStyle = picture ? {
+    left: (picture.x / dimensions.width * 100) + "%",
+    top: (picture.y / dimensions.height * 100) + "%",
+    width: (picture.width / dimensions.width * 100) + "%",
+    height: (picture.height / dimensions.height * 100) + "%"
+  } : undefined;
 
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
@@ -141,6 +160,7 @@ export default function App() {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
           loadedArtworkRef.current = image;
+          setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
           drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions);
         }
       }).catch(() => {
@@ -149,6 +169,11 @@ export default function App() {
     }
     return () => { cancelled = true; };
   }, [selected, platform, theme, active, slides.length, handle, step, dimensions.width, dimensions.height]);
+
+  useEffect(() => {
+    setArtworkSelected(false);
+    undoBackgroundRef.current = null;
+  }, [active, projectId, step]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -210,19 +235,14 @@ export default function App() {
           imageScale: slide.imageScale ?? .29
         } : slide)
       }));
-      setNotice("Картинка добавлена: перетащи её по карточке или измени размер ползунком.");
+      setArtworkSelected(true);
+      undoBackgroundRef.current = null;
+      setNotice("Картинка добавлена. Нажми на неё, чтобы изменить размер или удалить фон.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Не удалось обработать изображение");
     } finally {
       setImageBusy(false);
     }
-  }
-
-  async function uploadImage(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    input.value = "";
-    if (file && selected) await insertImage(file, selected.id);
   }
 
   async function pasteFromClipboard(): Promise<void> {
@@ -260,14 +280,6 @@ export default function App() {
     return () => window.removeEventListener("paste", onPaste);
   }, [step, projectId, selected?.id, imageBusy, busy, exportBusy, draft.slides]);
 
-  function changePictureSize(size: number): void {
-    if (!selected) return;
-    setDraft(old => ({
-      ...old,
-      slides: old.slides.map(slide => slide.id === selected.id ? { ...slide, imageScale: size } : slide)
-    }));
-  }
-
   function pointerLocation(event: ReactPointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     return {
@@ -281,7 +293,11 @@ export default function App() {
     const point = pointerLocation(event);
     const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
     if (point.x < bounds.x || point.x > bounds.x + bounds.width ||
-        point.y < bounds.y || point.y > bounds.y + bounds.height) return;
+        point.y < bounds.y || point.y > bounds.y + bounds.height) {
+      setArtworkSelected(false);
+      return;
+    }
+    setArtworkSelected(true);
     draggingRef.current = {
       pointerId: event.pointerId,
       offsetX: point.x - bounds.x,
@@ -313,14 +329,95 @@ export default function App() {
     }
   }
 
-  function changeImageMode(mode: "illustration" | "background"): void {
-    setDraft(old => ({
-      ...old,
-      slides: old.slides.map((slide, index) => index === active ? { ...slide, imageMode: mode } : slide)
-    }));
+  async function removeBackground(): Promise<void> {
+    if (!selected?.image || imageBusy || busy || exportBusy) return;
+    const before = selected.image;
+    const target = selected.id;
+    setImageBusy(true);
+    setError("");
+    try {
+      const transparent = await removeImageBackground(before);
+      const otherBytes = draft.slides.reduce((sum, slide) =>
+        sum + (slide.id === target ? 0 : slide.image?.length ?? 0), 0);
+      if (otherBytes + transparent.length > 3_600_000) {
+        throw new Error("Не хватает места в локальном проекте для прозрачного PNG");
+      }
+      undoBackgroundRef.current = { slideId: target, image: before };
+      setDraft(old => ({
+        ...old, slides: old.slides.map(slide =>
+          slide.id === target ? { ...slide, image: transparent } : slide)
+      }));
+      setNotice("Однотонный фон удалён. Можно отменить действие.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось удалить фон");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function undoBackgroundRemoval(): void {
+    const undo = undoBackgroundRef.current;
+    if (!undo || selected?.id !== undo.slideId) return;
+    setDraft(old => ({...old, slides: old.slides.map(slide =>
+      slide.id === undo.slideId ? {...slide, image: undo.image} : slide)}));
+    undoBackgroundRef.current = null;
+    setNotice("Удаление фона отменено.");
+  }
+
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>, corner: string): void {
+    if (!selected || !picture || imageBusy) return;
+    event.stopPropagation();
+    event.preventDefault();
+    resizingRef.current = {
+      pointerId: event.pointerId, corner,
+      startX: event.clientX, startY: event.clientY,
+      startScale: selected.imageScale ?? .29, x: picture.x, y: picture.y,
+      width: picture.width, height: picture.height
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onResize(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const drag = resizingRef.current;
+    if (!drag || event.pointerId !== drag.pointerId || !selected) return;
+    event.preventDefault();
+    const rect = previewRef.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    const dx = (event.clientX - drag.startX) * dimensions.width / rect.width;
+    const dy = (event.clientY - drag.startY) * dimensions.height / rect.height;
+    const right = drag.corner.includes("right");
+    const bottom = drag.corner.includes("bottom");
+    const horizontalChange = dx * (right ? 1 : -1);
+    const verticalChange = dy * (bottom ? 1 : -1);
+    const change = (horizontalChange / dimensions.width +
+      verticalChange / dimensions.height) / 2;
+    const scale = Math.max(.16, Math.min(.75, drag.startScale + change));
+    const nextWidth = dimensions.width * scale;
+    const nextHeight = Math.max(55, Math.min(dimensions.height * .38,
+      drag.height * (scale / drag.startScale)));
+    const oppositeX = right ? drag.x : drag.x + drag.width;
+    const oppositeY = bottom ? drag.y : drag.y + drag.height;
+    const x = Math.max(0, Math.min(dimensions.width - nextWidth,
+      right ? oppositeX : oppositeX - nextWidth));
+    const y = Math.max(0, Math.min(dimensions.height - nextHeight,
+      bottom ? oppositeY : oppositeY - nextHeight));
+    const id = selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id
+      ? {...slide, imageScale: scale, imageX: x / dimensions.width, imageY: y / dimensions.height}
+      : slide)}));
+  }
+
+  function endResize(event: ReactPointerEvent<HTMLButtonElement>): void {
+    if (resizingRef.current?.pointerId !== event.pointerId) return;
+    resizingRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   }
 
   function clearImage(): void {
+    setArtworkSelected(false);
+    undoBackgroundRef.current = null;
     setDraft(old => ({
       ...old,
       slides: old.slides.map((slide, index) => index === active

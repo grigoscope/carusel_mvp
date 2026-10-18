@@ -1,0 +1,151 @@
+"""Account API regressions: sessions, CSRF, access separation, project limits."""
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.main import app
+from app.database import Base, LoginSession, StoredProject, get_db, utc_timestamp
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
+    monkeypatch.delenv("CARUSEL_ENV", raising=False)
+    engine = create_engine("sqlite+pysqlite:///:memory:",
+                           connect_args={"check_same_thread": False},
+                           poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+
+    def override_db():
+        with Session(engine, expire_on_commit=False) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+PASSWORD = "A-good-passphrase-2026"
+
+def register(client, email="alice@example.com"):
+    return client.post("/api/v1/auth/register",
+                       json={"email": email, "password": PASSWORD})
+
+def csrf(client):
+    return {"X-CSRF-Token": client.cookies.get("swipelab_csrf", "")}
+
+def test_registration_normalizes_email_and_creates_free_account(client):
+    response = register(client, "Alice@EXAMPLE.COM")
+    assert response.status_code == 201, response.text
+    assert response.json()["email"] == "alice@example.com"
+    assert response.json()["plan"] == "free"
+    assert "swipelab_session=" in response.headers["set-cookie"]
+    assert "httponly" in response.headers["set-cookie"].lower()
+    current = client.get("/api/v1/auth/me")
+    assert current.status_code == 200
+    assert current.json()["id"] == response.json()["id"]
+
+def test_duplicate_signup_and_bad_password_are_rejected(client):
+    assert register(client).status_code == 201
+    assert register(client, "ALICE@example.com").status_code == 409
+    bad = client.post("/api/v1/auth/login",
+                      json={"email": "alice@example.com", "password": "a"*15})
+    assert bad.status_code == 401
+    good = client.post("/api/v1/auth/login",
+                       json={"email": "alice@example.com", "password": PASSWORD})
+    assert good.status_code == 200
+
+def test_csrf_is_required_to_modify_session_or_project(client):
+    assert register(client).status_code == 201
+    identifier = str(uuid4())
+    missing = client.put(f"/api/v1/projects/{identifier}",
+                         json={"draft": {"topic": "A", "slides": []}})
+    assert missing.status_code == 403
+    wrong = client.put(f"/api/v1/projects/{identifier}",
+                       headers={"X-CSRF-Token": "wrong"},
+                       json={"draft": {"topic": "A", "slides": []}})
+    assert wrong.status_code == 403
+    assert client.post("/api/v1/auth/logout").status_code == 403
+    saved = client.put(f"/api/v1/projects/{identifier}", headers=csrf(client),
+                       json={"draft": {"topic": "A", "slides": []}})
+    assert saved.status_code == 200
+
+def test_same_origin_only_for_state_mutations(client):
+    blocked = client.post("/api/v1/auth/register",
+                          headers={"Origin": "https://attacker.invalid"},
+                          json={"email": "alice@example.com", "password": PASSWORD})
+    assert blocked.status_code == 403
+    accepted = client.post("/api/v1/auth/register",
+                           headers={"Origin": "http://testserver"},
+                           json={"email": "alice@example.com", "password": PASSWORD})
+    assert accepted.status_code == 201
+
+def test_owner_isolation_for_projects(client):
+    with TestClient(app) as alice, TestClient(app) as bob:
+        assert register(alice).status_code == 201
+        assert register(bob, "bob@example.com").status_code == 201
+        identifier = str(uuid4())
+        payload = {"draft": {"topic": "Private Alice project", "slides": [
+            {"id": "one", "title": "private", "image": "data:image/jpeg;base64,AA"}]}}
+        assert alice.put(f"/api/v1/projects/{identifier}",
+                         headers=csrf(alice), json=payload).status_code == 200
+        assert alice.get(f"/api/v1/projects/{identifier}").json()["draft"] == payload["draft"]
+        assert len(alice.get("/api/v1/projects").json()) == 1
+        assert bob.get("/api/v1/projects").json() == []
+        assert bob.get(f"/api/v1/projects/{identifier}").status_code == 404
+        assert bob.put(f"/api/v1/projects/{identifier}",
+                       headers=csrf(bob), json=payload).status_code == 404
+        assert bob.delete(f"/api/v1/projects/{identifier}",
+                          headers=csrf(bob)).status_code == 404
+        assert alice.delete(f"/api/v1/projects/{identifier}",
+                            headers=csrf(alice)).status_code == 204
+        assert alice.get(f"/api/v1/projects/{identifier}").status_code == 404
+
+def test_logout_revokes_session(client):
+    assert register(client).status_code == 201
+    token = client.cookies.get("swipelab_session")
+    assert token
+    assert client.post("/api/v1/auth/logout", headers=csrf(client)).status_code == 204
+    assert client.get("/api/v1/auth/me").status_code == 401
+    # A stolen old token cannot be used once revoked.
+    client.cookies.set("swipelab_session", token, path="/api/v1")
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+def test_projects_reject_oversized_or_malformed_payload(client):
+    assert register(client).status_code == 201
+    identifier = str(uuid4())
+    assert client.put(f"/api/v1/projects/{identifier}", headers=csrf(client),
+                      json={"draft": {"topic": "Hi", "slides": [None] * 31}}).status_code == 422
+    assert client.put(f"/api/v1/projects/{identifier}", headers=csrf(client),
+                      json={"draft": {"topic": "Hi", "slides": [], "blob": "A" * 4_600_000}}
+                      ).status_code == 422
+    assert client.put("/api/v1/projects/not-a-uuid", headers=csrf(client),
+                      json={"draft": {"slides": []}}).status_code == 422
+
+def test_unauthenticated_api_is_not_anonymous_project_store(client):
+    assert client.get("/api/v1/projects").status_code == 401
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+def test_session_expiry(client):
+    assert register(client).status_code == 201
+    db_gen = app.dependency_overrides[get_db]()
+    session = next(db_gen)
+    try:
+        token = session.scalar(select(LoginSession))
+        token.expires_at = utc_timestamp() - 1
+        session.commit()
+    finally:
+        db_gen.close()
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+def test_existing_anonymous_generator_survives(client):
+    response = client.post("/api/v1/carousels/generate", json={
+        "topic": "Hello world", "source_text": "One: Details of the thing.", "slide_count": 3,
+    })
+    assert response.status_code == 200

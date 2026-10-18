@@ -144,6 +144,15 @@ def test_session_expiry(client):
         db_gen.close()
     assert client.get("/api/v1/auth/me").status_code == 401
 
+def test_accounts_are_disabled_by_default_without_impacting_existing_app(monkeypatch):
+    monkeypatch.delenv("CARUSEL_ACCOUNTS_ENABLED", raising=False)
+    app.dependency_overrides.clear()
+    with TestClient(app) as anonymous:
+        assert anonymous.get("/api/v1/health").json() == {"status": "ok"}
+        assert anonymous.get("/api/v1/auth/me").status_code == 503
+        assert anonymous.get("/api/v1/projects").status_code == 503
+
+
 def test_existing_anonymous_generator_survives(client):
     response = client.post("/api/v1/carousels/generate", json={
         "topic": "Hello world", "source_text": "One: Details of the thing.", "slide_count": 3,

@@ -4,5 +4,5 @@ export function shouldDeleteSelectedPhoto(
   modifier = false
 ): boolean {
   if (!selected || modifier || (key !== "Delete" && key !== "Backspace")) return false;
-  return !editable && !["INPUT", "TEXTAREA", "SELECT"].includes(targetTag.toUpperCase());
+  return !editable && !["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(targetTag.toUpperCase());
 }

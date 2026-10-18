@@ -107,7 +107,7 @@ export default function App() {
       setError("");
       setNotice("");
       closeExportMenu();
-    } catch (cause) {
+    } catch {
       setError("Не удалось создать проект. Попробуй ещё раз.");
     }
   }
@@ -259,7 +259,7 @@ export default function App() {
       }));
       setArtworkSelected(true);
         setNotice("Фотография добавлена.");
-    } catch (cause) {
+    } catch {
       setError("Не удалось добавить фотографию.");
     } finally {
       setImageBusy(false);
@@ -475,7 +475,7 @@ export default function App() {
       setActive(0);
       setStep(2);
       setNotice(response.warnings.join(" ") || "Карусель собрана. Теперь можно править карточки справа.");
-    } catch (cause) {
+    } catch {
       setError("Не удалось создать карусель. Попробуй ещё раз.");
     } finally {
       setBusy(false);
@@ -491,7 +491,7 @@ export default function App() {
       drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork, dimensions);
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
-    } catch (cause) {
+    } catch {
       setError("Не удалось скачать PNG.");
     }
   }
@@ -524,7 +524,7 @@ export default function App() {
         downloadBlob(makePdf(images, dimensions.width, dimensions.height), name + ".pdf");
       }
       setNotice("Готово: " + slides.length + " слайдов в " + format.toUpperCase() + ".");
-    } catch (cause) {
+    } catch {
       setError("Не удалось скачать файл.");
     } finally {
       setExportProgress("");

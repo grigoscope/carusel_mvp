@@ -552,3 +552,166 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   cursor: pointer; transition: background .2s ease;
 }
 .background-photo-actions button:hover { background: #f1e6da; }
+
+
+/* Non-blocking, unobtrusive messages replace the old full-width error banners. */
+.app-toast {
+  position: fixed;
+  z-index: 90;
+  bottom: clamp(14px, 3vw, 26px);
+  right: clamp(14px, 3vw, 26px);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  max-width: min(375px, calc(100vw - 28px));
+  padding: 13px 13px 13px 17px;
+  background: #fffaf5;
+  color: #644738;
+  border: 1px solid #e4d4c5;
+  border-radius: 15px;
+  box-shadow: 0 15px 45px #44302024;
+  font-size: 12px;
+  line-height: 1.5;
+  animation: toast-appear .24s var(--ease-soft, ease-out) both;
+}
+.toast-indicator {
+  flex: 0 0 auto;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: #63936a;
+}
+.app-toast.toast-error .toast-indicator { background: #b66c55; }
+.app-toast .toast-copy { flex: 1; min-width: 0; }
+.app-toast button {
+  border: 0; background: transparent; color: #967d6c;
+  width: 25px; height: 25px; padding: 0;
+  border-radius: 7px; font-size: 18px; cursor: pointer;
+}
+.app-toast button:hover { background: #efe3d8; }
+@keyframes toast-appear {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.toolbar-pro {
+  display: inline-block; margin-left: 3px;
+  border-radius: 6px; padding: 3px 5px;
+  background: #efe1d0; color: #886149;
+  font-size: 9px; font-weight: 850; letter-spacing: .2px;
+}
+.premium-dialog {
+  box-sizing: border-box;
+  width: min(495px, calc(100vw - 26px));
+  max-height: min(94vh, 780px);
+  padding: 0;
+  border: 1px solid #eadccc;
+  border-radius: 26px;
+  background: #fffaf3;
+  color: #4f392c;
+  box-shadow: 0 30px 80px #2c1a1163;
+  overflow: auto;
+  animation: premium-arrive .28s cubic-bezier(.2,.8,.2,1) both;
+}
+.premium-dialog::backdrop {
+  background: rgba(36, 23, 17, .47);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  animation: premium-dim .28s ease both;
+}
+@keyframes premium-arrive {
+  from { transform: translateY(14px) scale(.985); opacity: .5; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes premium-dim {
+  from { opacity: 0; } to { opacity: 1; }
+}
+.premium-panel { position: relative; padding: clamp(23px, 5vw, 40px); text-align: center; }
+.premium-close {
+  position: absolute; top: 15px; right: 15px;
+  display: grid; place-items: center;
+  width: 34px; height: 34px; border: 1px solid #ecddd0; border-radius: 10px;
+  background: #fffdf8; color: #856e60; cursor: pointer;
+  font-size: 23px; line-height: 1;
+}
+.premium-close:hover { background: #f1e5d9; }
+.premium-eyebrow {
+  color: #a47e62; letter-spacing: 2.2px;
+  font-size: 10px; font-weight: 850;
+}
+.premium-sparkle {
+  display: grid; place-items: center;
+  margin: 17px auto 13px; width: 59px; height: 59px;
+  border-radius: 19px; background: #ede0d1;
+  color: #86614b; font-family: Georgia, serif; font-size: 33px;
+}
+.premium-panel h2 {
+  margin: 0 auto 11px; max-width: 380px;
+  color: #4e3529; font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(27px, 5vw, 36px); font-weight: 600;
+  line-height: 1.1; letter-spacing: -.8px;
+}
+.premium-description {
+  max-width: 365px; margin: 0 auto 20px;
+  font-size: 13px; line-height: 1.7; color: #8a7464;
+}
+.premium-toggle-group {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px; margin-bottom: 14px;
+  border-radius: 11px; background: #efe3d6;
+}
+.premium-toggle-group button {
+  padding: 7px 14px; border: 0; border-radius: 8px;
+  background: transparent; color: #836857;
+  font-size: 11px; font-weight: 750;
+  cursor: pointer; transition: background .2s, color .2s;
+}
+.premium-toggle-group button.selected {
+  background: #fffdf8; color: #624639;
+  box-shadow: 0 2px 6px #573b2510;
+}
+.premium-plan-options {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px;
+}
+.premium-plan {
+  display: flex; flex-direction: column; gap: 8px;
+  min-width: 0; padding: 18px 14px;
+  border: 1.5px solid #e0d1c3; border-radius: 15px;
+  background: #fffdf9; color: #715949;
+  cursor: pointer; text-align: left;
+  transition: border-color .25s, box-shadow .25s, transform .25s, background .25s;
+}
+.premium-plan:hover { transform: translateY(-2px); border-color: #b69074; }
+.premium-plan.active {
+  border-color: #88634c; background: #f6ebdf;
+  box-shadow: inset 0 0 0 1px #88634c, 0 5px 16px #51382d14;
+}
+.premium-plan-head { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; font-size: 12px; font-weight: 850; }
+.premium-discount { display: inline-block; padding: 3px 6px; border-radius: 6px; background: #dfeadd; color: #567257; font-size: 10px; }
+.premium-plan strong { font-size: clamp(21px, 5vw, 27px); color: #4e372b; letter-spacing: -.65px; white-space: nowrap; }
+.premium-plan > span:last-child { font-size: 11px; color: #9c887b; }
+.premium-price-summary { display: flex; flex-direction: column; gap: 4px; margin: 18px 0; }
+.premium-price-summary strong { font-size: 19px; color: #4e372b; }
+.premium-price-summary span { color: #90796b; font-size: 11px; }
+.premium-coming-soon {
+  width: 100%; min-height: 46px; padding: 12px;
+  border: 1px solid #8c6a55; border-radius: 12px;
+  background: #805b47; color: #fff6ec;
+  font-size: 13px; font-weight: 800; cursor: not-allowed; opacity: .68;
+}
+.premium-fine-print { margin: 13px auto 0; max-width: 360px; font-size: 10px; color: #a08b7b; line-height: 1.65; }
+.premium-back {
+  margin-top: 10px; padding: 7px 12px;
+  background: transparent; border: 0; color: #745644;
+  font-size: 12px; font-weight: 720; text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer;
+}
+@media (max-width: 420px) {
+  .premium-panel { padding: 27px 17px 20px; }
+  .premium-plan { padding: 13px 10px; }
+  .premium-plan strong { font-size: 19px; }
+  .premium-description { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .premium-dialog, .premium-dialog::backdrop, .app-toast { animation: none; }
+  .premium-plan, .premium-toggle-group button { transition: none; }
+}

@@ -32,5 +32,6 @@ test("text editing must never trigger canvas photo deletion", () => {
     assert.equal(shouldDeleteSelectedPhoto("Delete", true, tag), false);
   }
   assert.equal(shouldDeleteSelectedPhoto("Delete", true, "DIV", true), false);
+  assert.equal(shouldDeleteSelectedPhoto("Delete", true, "BUTTON"), false);
   assert.equal(shouldDeleteSelectedPhoto("Delete", true, "CANVAS", false, true), false);
 });

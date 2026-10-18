@@ -12,7 +12,8 @@
     "test:themes": "tsc src/canvas.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/themes.test.mjs",
     "test:images": "tsc src/images.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/images.test.mjs",
     "test:projects": "tsc src/projectStore.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/projects.test.mjs",
-    "test:platforms": "tsc src/platformFormats.ts src/canvas.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/platforms.test.mjs"
+    "test:platforms": "tsc src/platformFormats.ts src/canvas.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/platforms.test.mjs",
+    "test:premium": "tsc src/premium.ts src/editorShortcuts.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/premium.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

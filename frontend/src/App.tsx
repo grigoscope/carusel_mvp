@@ -3,7 +3,9 @@ import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, illustrationBounds, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
-import { loadSlideImage, optimizeImageFile, removeImageBackground } from "./images";
+import { loadSlideImage, optimizeImageFile } from "./images";
+import { PremiumDialog } from "./PremiumDialog";
+import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName } from "./types";
@@ -39,9 +41,9 @@ export default function App() {
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
+  const [premiumOpen, setPremiumOpen] = useState(false);
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
-  const undoBackgroundRef = useRef<{slideId: string; image: string} | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -106,8 +108,7 @@ export default function App() {
       setNotice("");
       closeExportMenu();
     } catch (cause) {
-      setError(cause instanceof Error ? "Не удалось создать проект: " + cause.message :
-        "Не удалось создать проект. Попробуй обновить страницу.");
+      setError("Не удалось создать проект. Попробуй ещё раз.");
     }
   }
 
@@ -182,7 +183,6 @@ export default function App() {
 
   useEffect(() => {
     setArtworkSelected(false);
-    undoBackgroundRef.current = null;
   }, [active, projectId, step]);
 
   useEffect(() => {
@@ -209,6 +209,18 @@ export default function App() {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, []);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => setError(""), 5200);
+    return () => window.clearTimeout(timer);
+  }, [error]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3400);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const closeExportMenu = (): void => {
     if (exportMenuRef.current) exportMenuRef.current.open = false;
@@ -246,10 +258,9 @@ export default function App() {
         } : slide)
       }));
       setArtworkSelected(true);
-      undoBackgroundRef.current = null;
-      setNotice("Картинка добавлена. Нажми на неё, чтобы изменить размер или удалить фон.");
+        setNotice("Фотография добавлена.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Не удалось обработать изображение");
+      setError("Не удалось добавить фотографию.");
     } finally {
       setImageBusy(false);
     }
@@ -339,41 +350,6 @@ export default function App() {
     }
   }
 
-  async function removeBackground(): Promise<void> {
-    if (!selected?.image || imageBusy || busy || exportBusy) return;
-    const before = selected.image;
-    const target = selected.id;
-    setImageBusy(true);
-    setError("");
-    try {
-      const transparent = await removeImageBackground(before);
-      const otherBytes = draft.slides.reduce((sum, slide) =>
-        sum + (slide.id === target ? 0 : slide.image?.length ?? 0), 0);
-      if (otherBytes + transparent.length > 3_600_000) {
-        throw new Error("Не хватает места в локальном проекте для прозрачного PNG");
-      }
-      undoBackgroundRef.current = { slideId: target, image: before };
-      setDraft(old => ({
-        ...old, slides: old.slides.map(slide =>
-          slide.id === target ? { ...slide, image: transparent } : slide)
-      }));
-      setNotice("Однотонный фон удалён. Можно отменить действие.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Не удалось удалить фон");
-    } finally {
-      setImageBusy(false);
-    }
-  }
-
-  function undoBackgroundRemoval(): void {
-    const undo = undoBackgroundRef.current;
-    if (!undo || selected?.id !== undo.slideId) return;
-    setDraft(old => ({...old, slides: old.slides.map(slide =>
-      slide.id === undo.slideId ? {...slide, image: undo.image} : slide)}));
-    undoBackgroundRef.current = null;
-    setNotice("Удаление фона отменено.");
-  }
-
   function startResize(event: ReactPointerEvent<HTMLButtonElement>, corner: string): void {
     if (!selected || !picture || imageBusy) return;
     event.stopPropagation();
@@ -427,13 +403,37 @@ export default function App() {
 
   function clearImage(): void {
     setArtworkSelected(false);
-    undoBackgroundRef.current = null;
     setDraft(old => ({
       ...old,
       slides: old.slides.map((slide, index) => index === active
         ? { ...slide, image: undefined, imageMode: undefined } : slide)
     }));
   }
+
+  useEffect(() => {
+    if (step !== 2 || !projectId || !selected?.image || premiumOpen) return;
+    const slideId = selected.id;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && artworkSelected) {
+        setArtworkSelected(false);
+        return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (!shouldDeleteSelectedPhoto(event.key, artworkSelected, target?.tagName,
+        !!target?.isContentEditable, event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) return;
+      event.preventDefault();
+      setArtworkSelected(false);
+      setDraft(current => ({
+        ...current,
+        slides: current.slides.map(slide => slide.id === slideId
+          ? { ...slide, image: undefined, imageMode: undefined }
+          : slide)
+      }));
+      setNotice("Фотография удалена.");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [step, projectId, selected?.id, selected?.image, artworkSelected, premiumOpen]);
 
   function mutateSlides(next: Slide[], nextActive: number): void {
     patch("slides", next.map((slide, index) => ({ ...slide, order: index + 1 })));
@@ -476,7 +476,7 @@ export default function App() {
       setStep(2);
       setNotice(response.warnings.join(" ") || "Карусель собрана. Теперь можно править карточки справа.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Неизвестная ошибка генерации");
+      setError("Не удалось создать карусель. Попробуй ещё раз.");
     } finally {
       setBusy(false);
     }
@@ -492,7 +492,7 @@ export default function App() {
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Ошибка экспорта PNG");
+      setError("Не удалось скачать PNG.");
     }
   }
 
@@ -525,7 +525,7 @@ export default function App() {
       }
       setNotice("Готово: " + slides.length + " слайдов в " + format.toUpperCase() + ".");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Не удалось подготовить файл");
+      setError("Не удалось скачать файл.");
     } finally {
       setExportProgress("");
       setExportBusy(null);
@@ -534,6 +534,18 @@ export default function App() {
 
   return (
     <div className="app">
+      <PremiumDialog open={premiumOpen} onClose={() => setPremiumOpen(false)} />
+      {(storageWarning || error || notice) && (
+        <div className={"app-toast " + (storageWarning || error ? "toast-error" : "toast-success")}
+          role={storageWarning || error ? "alert" : "status"} aria-live={storageWarning || error ? "assertive" : "polite"}>
+          <span className="toast-indicator" aria-hidden="true" />
+          <span className="toast-copy">{storageWarning
+            ? "Изменения не сохраняются. Проверь свободное место в браузере."
+            : error || notice}</span>
+          {!storageWarning && <button type="button" aria-label="Скрыть уведомление"
+            onClick={() => { setError(""); setNotice(""); }}>×</button>}
+        </div>
+      )}
       <header className="topbar">
         <button type="button" className="brand brand-nav" onClick={backToDashboard}
           aria-label="Вернуться в мои проекты">
@@ -588,12 +600,6 @@ export default function App() {
               <span aria-hidden="true">＋</span> Новый проект <span aria-hidden="true">→</span>
             </button>
           </div>
-          {storageWarning && (
-            <div className="message message-error" role="alert">
-              Браузер не сохранил проекты. Проверь свободное место и настройки хранения перед закрытием вкладки.
-            </div>
-          )}
-          {error && <div className="message message-error" role="alert">{error}</div>}
           <div className="projects-section-title">
             <h2>Мои проекты</h2>
             <span>{projects.length} из 40 · хранятся в этом браузере</span>
@@ -658,10 +664,6 @@ export default function App() {
               ))}
             </div>
           </nav>
-          {step !== 2 && error && <div className="wizard-message message message-error" role="alert">{error}</div>}
-          {step !== 2 && storageWarning && <div className="wizard-message message message-error" role="alert">
-            Черновик не сохраняется. Возможно, закончилось место в браузере.
-          </div>}
           <div className={"workspace wizard-workspace phase-" + step} key={step}>
             {step !== 2 && <aside className="panel sidebar wizard-form">
               <div className="wizard-heading">
@@ -777,11 +779,6 @@ export default function App() {
               <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
             </div>
           </div>
-          {error && <div className="message message-error" role="alert">{error}</div>}
-          {storageWarning && <div className="message message-error" role="alert">
-            Проект не сохраняется в браузере. Уменьши количество изображений или освободи место.
-          </div>}
-          {notice && <div className="message" role="status">{notice}</div>}
           <div className="stage">
             {selected ? (
               <>
@@ -817,12 +814,9 @@ export default function App() {
                   {artworkSelected && picture && selectionStyle && (
                     <div className="image-selection" style={selectionStyle} aria-label="Выделенная фотография">
                       <div className={"image-floating-toolbar" + (picture.y < 120 ? " toolbar-bottom" : "")}>
-                        <button type="button" disabled={imageBusy} onClick={() => void removeBackground()}>
-                          {imageBusy ? "Обработка..." : "Убрать фон"}
+                        <button type="button" onClick={() => setPremiumOpen(true)}>
+                          <span aria-hidden="true">✳</span> Убрать фон <span className="toolbar-pro">Premium</span>
                         </button>
-                        {undoBackgroundRef.current?.slideId === selected.id &&
-                          undoBackgroundRef.current.image !== selected.image &&
-                          <button type="button" onClick={undoBackgroundRemoval}>Отменить</button>}
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
                       </div>
                       {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (

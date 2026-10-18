@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { optimizeImageFile, removeFlatBackground } from "../.tmp-tests/images.js";
+import { optimizeImageFile } from "../.tmp-tests/images.js";
 
 test("rejects unsupported image types before reading the file", async () => {
   await assert.rejects(

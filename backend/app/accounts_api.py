@@ -1,7 +1,7 @@
 """Opt-in account endpoints; the existing anonymous generator stays unchanged."""
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select, func, delete
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -9,9 +9,9 @@ from .accounts_schema import Credentials, AccountView, ProjectDetail, ProjectPay
 from .auth_service import (
     CSRF_COOKIE, SESSION_COOKIE, SESSION_TTL, enforce_mutation_security,
     new_session, normalized_email, password_hash, password_valid,
-    require_session, token_hash,
+    require_session,
 )
-from .database import Account, LoginSession, StoredProject, get_db, utc_timestamp
+from .database import Account, StoredProject, get_db, utc_timestamp
 
 router = APIRouter(prefix="/api/v1", tags=["accounts"])
 

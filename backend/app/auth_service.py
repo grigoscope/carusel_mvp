@@ -4,10 +4,10 @@ import hashlib
 import hmac
 import re
 import secrets
-import uuid
+import os
 
 from fastapi import HTTPException, Request
-from sqlalchemy import select, delete
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from .database import Account, LoginSession, utc_timestamp
@@ -48,6 +48,7 @@ def token_hash(token: str) -> str:
 def new_session(db: Session, account: Account) -> tuple[str, str]:
     session_token = secrets.token_urlsafe(32)
     csrf_token = secrets.token_urlsafe(32)
+    db.execute(delete(LoginSession).where(LoginSession.expires_at <= utc_timestamp()))
     db.add(LoginSession(
         token_hash=token_hash(session_token),
         account_id=account.id,
@@ -74,7 +75,7 @@ def enforce_mutation_security(request: Request, session: LoginSession | None = N
     origin = request.headers.get("origin")
     expected = request.headers.get("host", "")
     allowed = {x.strip().rstrip("/") for x in (
-        __import__("os").getenv("CARUSEL_TRUSTED_ORIGINS", "").split(",")
+        os.getenv("CARUSEL_TRUSTED_ORIGINS", "").split(",")
     ) if x.strip()}
     if expected:
         allowed.add(str(request.url.scheme) + "://" + expected)

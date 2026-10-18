@@ -1,11 +1,10 @@
 """Opt-in persistence layer. No database is opened while accounts are disabled."""
 import os
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Iterator
 
 from fastapi import HTTPException, status
-from sqlalchemy import ForeignKey, JSON, String, Integer, BigInteger, create_engine
+from sqlalchemy import ForeignKey, JSON, String, BigInteger, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker, Session
 
 class Base(DeclarativeBase):

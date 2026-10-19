@@ -713,7 +713,7 @@ export default function App() {
     setDraft(old=>({
       ...old,slides:ordered,
       ideaSlides:old.compositionMode === "cards"
-        ? ordered.map(({image: _image, imageMode: _mode, ...slide}) => slide)
+        ? ordered.map(slide=>({...slide,image:undefined,imageMode:undefined}))
         : old.ideaSlides
     }));
     setActive(Math.max(0, Math.min(nextActive, next.length - 1)));

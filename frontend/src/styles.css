@@ -807,67 +807,151 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 }
 
 
-/* Card-first creation: ordered cover -> (+ content) -> conclusion. */
-.wizard-workspace.phase-0 .wizard-form:has(.composer-stack) { width: min(880px,100%); }
+/* Card-first creation. The card list is one editorial sequence, not stacked forms. */
+.wizard-workspace.phase-0 .wizard-form:has(.composer-stack) {
+  width: min(880px, 100%);
+}
 .composer-mode {
-  display: flex; gap: 4px; padding: 4px; border-radius: 13px;
-  background: #eee0d1; margin-bottom: 20px;
+  display: flex; gap: 4px; padding: 4px; border-radius: 12px;
+  background: #f0e7de; margin-bottom: 16px;
 }
 .composer-mode button {
-  flex: 1; padding: 11px; border: 0; border-radius: 10px;
-  background: transparent; color: #886d5a; font-size: 12px;
-  font-weight: 770; cursor: pointer;
+  flex: 1; padding: 10px 12px; border: 0; border-radius: 9px;
+  background: transparent; color: #886d5a;
+  font-size: 12px; font-weight: 750; cursor: pointer;
 }
 .composer-mode button.active {
-  color: #594134; background: #fffaf3; box-shadow: 0 3px 13px #3e281015;
+  color: #594134; background: #fffcf8;
+  box-shadow: 0 2px 9px #513a2914;
 }
-.composer-intro { color: #8b715f; font-size: 12px; line-height: 1.7; margin: 0 0 17px; }
-.composer-stack {display:flex;flex-direction:column;gap:17px;margin-bottom:25px}
+.composer-intro {
+  margin: 0 0 15px; color: #8b715f;
+  font-size: 12px; line-height: 1.65;
+}
+.composer-stack {
+  display: flex; flex-direction: column; gap: 0; margin-bottom: 22px;
+}
+.composer-stack-entry { min-width: 0; }
 .composer-card {
-  border: 1px solid #e1d0be; border-radius: 17px;
-  background: #fffdfa; overflow: hidden; box-shadow: 0 8px 26px #5536220c;
+  border: 1px solid #e6d9cb; border-radius: 15px;
+  background: #fffdfa; overflow: hidden;
+  box-shadow: 0 3px 13px #58403308;
 }
+.composer-card--cover,
+.composer-card--closing { border-color: #dec9b5; }
 .composer-card-heading {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 13px 17px; gap: 10px; border-bottom: 1px solid #f0e6dd;
+  padding: 13px 17px; gap: 13px;
+  background: #fbf6f0; border-bottom: 1px solid #f0e7de;
 }
-.composer-card-heading > div:first-child {display:flex;align-items:center;gap:9px;min-width:0}
-.composer-card-heading small {color:#aa8c76;font-size:10px;font-weight:800}
-.composer-card-heading strong {color:#5a4032;font-size:13px}
-.composer-card-actions {display:flex;gap:8px;align-items:center}
-.composer-remove {border:0;background:transparent;font-size:11px;color:#ad6554;cursor:pointer;padding:8px}
-.composer-switch {display:flex;gap:3px;border-radius:10px;background:#f3e9dc;padding:3px}
+.composer-card-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.composer-card-index {
+  width: 33px; height: 33px; flex: 0 0 33px;
+  display: grid; place-items: center; border-radius: 10px;
+  background: #ede0d3; color: #86634e;
+  font-size: 11px; font-weight: 850; font-variant-numeric: tabular-nums;
+}
+.composer-card--cover .composer-card-index { background: #87624e; color: #fffaf4; }
+.composer-card--closing .composer-card-index { background: #ddd0c1; color: #6f5547; }
+.composer-card-heading-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.composer-card-heading-text strong {
+  color: #533d32; font-size: 13px; line-height: 1.3; font-weight: 820;
+}
+.composer-card-heading-text small {
+  color: #a08876; font-size: 10px; font-weight: 500; line-height: 1.3;
+}
+.composer-card-actions { display: flex; align-items: center; gap: 9px; flex: none; }
+.composer-remove {
+  padding: 8px 9px; border: none; border-radius: 8px;
+  background: transparent; color: #a36d5d;
+  font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.composer-remove:hover { background: #f5e7e1; }
+.composer-switch {
+  display: inline-flex; padding: 3px; gap: 2px;
+  border: 1px solid #e8dacc; border-radius: 10px; background: #f0e6dc;
+}
 .composer-switch button {
-  padding:7px 10px;background:transparent;border:0;border-radius:8px;
-  color:#8b705c;font-size:11px;font-weight:700;cursor:pointer
+  min-height: 30px; padding: 6px 10px; border: 0; border-radius: 7px;
+  background: transparent; color: #927867;
+  font-size: 11px; font-weight: 720; cursor: pointer;
 }
-.composer-switch button.active {background:#fffdfa;color:#5b4031;box-shadow:0 2px 7px #00000012}
-.composer-fields {padding:18px;display:grid;grid-template-columns:1fr;gap:8px}
-.composer-fields label {font-size:11px;margin:3px 0 0;color:#7a5947}
-.composer-fields input,.composer-fields textarea {
-  width:100%;font-size:13px;min-height:41px;line-height:1.55;
-  border:1px solid #e4d6c7;border-radius:10px;padding:10px 12px;
-  color:#614535;background:#fffcf8;resize:vertical;
+.composer-switch button.active {
+  background: #fffcf8; color: #5a4030; box-shadow: 0 1px 6px #402b191a;
+}
+.composer-fields {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: 7px; padding: 16px 18px 18px;
+}
+.composer-fields label {
+  color: #816452; font-size: 11px; font-weight: 750;
+  margin: 3px 0 0;
+}
+.composer-fields input,
+.composer-fields textarea {
+  width: 100%; min-width: 0; min-height: 41px;
+  border: 1px solid #e8dccf; border-radius: 9px;
+  padding: 10px 12px; background: #fffdfa;
+  color: #614535; font-size: 13px; line-height: 1.5;
+  resize: vertical; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.composer-fields input:hover,
+.composer-fields textarea:hover { border-color: #d7bdab; }
+.composer-fields input:focus,
+.composer-fields textarea:focus {
+  border-color: #aa8069; outline: none;
+  box-shadow: 0 0 0 3px #aa80691e;
 }
 .composer-preview {
-  min-height:210px;padding:20px;background:#eee0d0;
-  display:flex;justify-content:center;align-items:center
+  display: flex; justify-content: center; align-items: center;
+  min-height: 195px; padding: 17px; background: #f3e9df;
 }
 .composer-preview canvas {
-  display:block;width:auto;max-width:100%;height:auto;max-height:420px;
-  box-shadow:0 12px 30px #3d291c2e;border-radius:3px
+  display: block; width: auto; height: auto;
+  max-width: 100%; max-height: 395px;
+  border-radius: 4px; box-shadow: 0 10px 26px #3d291c25;
+}
+/* The connectors are intentionally quiet. Their button only reveals its
+   full affordance on hover/focus; the small + stays visible at rest. */
+.composer-insert-row {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 49px; padding: 5px 25px;
+}
+.composer-insert-row::before,
+.composer-insert-row::after {
+  content: ""; height: 1px; flex: 1; min-width: 0;
+  background: linear-gradient(90deg, transparent, #e1d1c1 35%, #e1d1c1 65%, transparent);
 }
 .composer-add {
-  display:flex;align-items:center;justify-content:center;gap:10px;
-  width:100%;padding:14px;min-height:51px;
-  border:1.5px dashed #c7a588;border-radius:13px;
-  background:#faf1e7;color:#785342;font-size:13px;font-weight:820;
-  cursor:pointer;transition:background .2s ease;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  flex: none; min-height: 35px; padding: 3px 11px 3px 4px;
+  border: 1px solid transparent; border-radius: 999px;
+  background: transparent; color: #8e6f5b;
+  font-size: 11px; font-weight: 760; white-space: nowrap; cursor: pointer;
 }
-.composer-add span {font-size:24px;font-weight:400;line-height:1}
-.composer-add small {font-size:10px;color:#9a816e;font-weight:700}
-.composer-add:hover:not(:disabled) {background:#f1e2d0}
-.composer-add:disabled {opacity:.42;cursor:default}
+.composer-add-icon {
+  display: grid; place-items: center; width: 29px; height: 29px;
+  border: 1px solid #d6bca8; border-radius: 50%;
+  background: #fffaf4; color: #85604c;
+  font-size: 20px; font-weight: 400; line-height: 1;
+  transition: background .18s ease, transform .18s ease;
+}
+.composer-add:hover:not(:disabled),
+.composer-add:focus-visible { background: #f4e8dc; border-color: #e4cfbb; }
+.composer-add:hover:not(:disabled) .composer-add-icon { background: #865e48; color: white; transform: rotate(90deg); }
+.composer-add:focus-visible { outline: 2px solid #aa8069; outline-offset: 2px; }
+.composer-add:disabled { opacity: .38; cursor: not-allowed; }
+@media (max-width: 740px) {
+  .composer-card-heading { flex-wrap: wrap; }
+  .composer-card-actions { justify-content: flex-end; width: 100%; }
+  .composer-fields { padding: 13px 14px 15px; }
+  .composer-insert-row { padding: 5px 9px; gap: 7px; }
+  .composer-insert-row::before,
+  .composer-insert-row::after { background: #e7d9cc; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-add-icon, .composer-fields input, .composer-fields textarea { transition: none; }
+}
 
 /* The actual slide is now the editor. No duplicated inspector column. */
 .wizard-workspace.phase-2.editor-wide {

@@ -805,3 +805,101 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .history-controls {gap: 1px; padding: 2px}
   .history-button {min-width:29px; min-height:30px}
 }
+
+
+/* Card-first creation: ordered cover -> (+ content) -> conclusion. */
+.wizard-workspace.phase-0 .wizard-form:has(.composer-stack) { width: min(880px,100%); }
+.composer-mode {
+  display: flex; gap: 4px; padding: 4px; border-radius: 13px;
+  background: #eee0d1; margin-bottom: 20px;
+}
+.composer-mode button {
+  flex: 1; padding: 11px; border: 0; border-radius: 10px;
+  background: transparent; color: #886d5a; font-size: 12px;
+  font-weight: 770; cursor: pointer;
+}
+.composer-mode button.active {
+  color: #594134; background: #fffaf3; box-shadow: 0 3px 13px #3e281015;
+}
+.composer-intro { color: #8b715f; font-size: 12px; line-height: 1.7; margin: 0 0 17px; }
+.composer-stack {display:flex;flex-direction:column;gap:17px;margin-bottom:25px}
+.composer-card {
+  border: 1px solid #e1d0be; border-radius: 17px;
+  background: #fffdfa; overflow: hidden; box-shadow: 0 8px 26px #5536220c;
+}
+.composer-card-heading {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 13px 17px; gap: 10px; border-bottom: 1px solid #f0e6dd;
+}
+.composer-card-heading > div:first-child {display:flex;align-items:center;gap:9px;min-width:0}
+.composer-card-heading small {color:#aa8c76;font-size:10px;font-weight:800}
+.composer-card-heading strong {color:#5a4032;font-size:13px}
+.composer-card-actions {display:flex;gap:8px;align-items:center}
+.composer-remove {border:0;background:transparent;font-size:11px;color:#ad6554;cursor:pointer;padding:8px}
+.composer-switch {display:flex;gap:3px;border-radius:10px;background:#f3e9dc;padding:3px}
+.composer-switch button {
+  padding:7px 10px;background:transparent;border:0;border-radius:8px;
+  color:#8b705c;font-size:11px;font-weight:700;cursor:pointer
+}
+.composer-switch button.active {background:#fffdfa;color:#5b4031;box-shadow:0 2px 7px #00000012}
+.composer-fields {padding:18px;display:grid;grid-template-columns:1fr;gap:8px}
+.composer-fields label {font-size:11px;margin:3px 0 0;color:#7a5947}
+.composer-fields input,.composer-fields textarea {
+  width:100%;font-size:13px;min-height:41px;line-height:1.55;
+  border:1px solid #e4d6c7;border-radius:10px;padding:10px 12px;
+  color:#614535;background:#fffcf8;resize:vertical;
+}
+.composer-preview {
+  min-height:210px;padding:20px;background:#eee0d0;
+  display:flex;justify-content:center;align-items:center
+}
+.composer-preview canvas {
+  display:block;width:auto;max-width:100%;height:auto;max-height:420px;
+  box-shadow:0 12px 30px #3d291c2e;border-radius:3px
+}
+.composer-add {
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  width:100%;padding:14px;min-height:51px;
+  border:1.5px dashed #c7a588;border-radius:13px;
+  background:#faf1e7;color:#785342;font-size:13px;font-weight:820;
+  cursor:pointer;transition:background .2s ease;
+}
+.composer-add span {font-size:24px;font-weight:400;line-height:1}
+.composer-add small {font-size:10px;color:#9a816e;font-weight:700}
+.composer-add:hover:not(:disabled) {background:#f1e2d0}
+.composer-add:disabled {opacity:.42;cursor:default}
+
+/* The actual slide is now the editor. No duplicated inspector column. */
+.wizard-workspace.phase-2.editor-wide {
+  display:grid;grid-template-columns:minmax(0,1fr);max-width:1180px;
+}
+.wizard-workspace.phase-2.editor-wide .preview-area {width:100%;border-right:1px solid #e4d6c8}
+.preview-surface {container-type:inline-size}
+.inline-slide-textarea {
+  position:absolute;z-index:7;display:block;box-sizing:border-box;
+  margin:0;padding:0;resize:none;overflow:auto;
+  border:0;outline:1px solid #b98d69;outline-offset:2px;
+  background:transparent;font-family:Arial,sans-serif;
+  font-style:normal;letter-spacing:0;white-space:pre-wrap;
+  overflow-wrap:break-word;touch-action:auto;text-align:left;
+}
+.inline-slide-textarea:focus {outline:2px solid #ad7957}
+.slide-actions-bar {
+  display:flex;align-items:center;justify-content:center;
+  gap:9px;flex-wrap:wrap;margin:16px auto 0;
+  padding:11px;border-radius:12px;background:#f6ebde;
+  width:fit-content;max-width:100%;
+}
+.slide-actions-bar .btn {min-height:35px;padding:8px 11px;font-size:11px}
+.wizard-workspace.phase-2.editor-wide .stage {min-height:360px}
+.wizard-workspace.phase-2.editor-wide .preview-surface {max-width:calc(100% - var(--canvas-nav-room,114px))}
+@media (max-width:740px) {
+  .wizard-workspace.phase-2.editor-wide {display:flex;flex-direction:column}
+  .wizard-workspace.phase-2.editor-wide .preview-area {width:100%}
+  .slide-actions-bar {padding:6px;gap:5px}
+  .slide-actions-bar .btn {padding:7px 9px}
+  .composer-card-heading {flex-wrap:wrap}
+  .composer-card-actions {width:100%;justify-content:flex-end}
+  .text-floating-toolbar {flex-wrap:wrap;max-width:min(295px,90vw);white-space:normal}
+  .composer-fields {padding:13px}
+}

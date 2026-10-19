@@ -92,7 +92,8 @@ export function drawSlide(
   total: number,
   handle: string,
   illustration?: HTMLImageElement,
-  dimensionsOverride?: { width: number; height: number }
+  dimensionsOverride?: { width: number; height: number },
+  hiddenEditingBlock?: "eyebrow" | "title" | "body"
 ): void {
   const { width, height } = dimensionsOverride || canvasDimensions(platform);
   canvas.width = width;
@@ -142,19 +143,21 @@ export function drawSlide(
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(pad, 76, 44, 9);
-  drawRichText(ctx, (slide.eyebrow || "SWIPELAB").toUpperCase(), layout.eyebrow.x,
+  if (hiddenEditingBlock !== "eyebrow") drawRichText(ctx, (slide.eyebrow || "SWIPELAB").toUpperCase(), layout.eyebrow.x,
     layout.eyebrow.baseline, layout.eyebrow.width, layout.eyebrow.fontSize,
     layout.eyebrow.lineHeight, layout.eyebrow.maxLines, layout.eyebrow.weight);
 
   ctx.fillStyle = p.foreground;
-  const titleEnd = drawRichText(ctx, slide.title || "Без заголовка", layout.title.x,
-    layout.title.baseline, layout.title.width, layout.title.fontSize,
-    layout.title.lineHeight, layout.title.maxLines, layout.title.weight).endY;
+  const titleEnd = hiddenEditingBlock === "title"
+    ? layout.title.baseline + layout.title.height
+    : drawRichText(ctx, slide.title || "Без заголовка", layout.title.x,
+        layout.title.baseline, layout.title.width, layout.title.fontSize,
+        layout.title.lineHeight, layout.title.maxLines, layout.title.weight).endY;
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(layout.title.x, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
-  drawRichText(ctx, slide.body, layout.body.x,
+  if (hiddenEditingBlock !== "body") drawRichText(ctx, slide.body, layout.body.x,
     layout.body.baseline, layout.body.width, layout.body.fontSize,
     layout.body.lineHeight, layout.body.maxLines, layout.body.weight);
   if (bounds && illustration) {

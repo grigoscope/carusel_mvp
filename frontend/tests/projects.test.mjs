@@ -84,6 +84,7 @@ test("transparent PNG survives saving and loading without losing alpha format", 
 
 test("idea requires topic and meaningful description", () => {
   const draft = emptyDraft();
+  draft.compositionMode = "outline";
   draft.topic = "Про IT";
   draft.source = "Как проходит мой рабочий день";
   assert.equal(canProceed(draft), true);
@@ -169,4 +170,44 @@ test("stored text positions and font size are sanitized",()=>{
   }]});
   assert.deepEqual(draft.slides[0].textBlocks.title,{x:0,y:.94,width:.92,fontScale:1.7});
   assert.deepEqual(draft.slides[0].textBlocks.body,{x:.08,y:.03,width:.16,fontScale:.55});
+});
+
+test("new project starts with cover and final; both are persisted safely",()=>{
+  saved.clear();
+  const project=createProject();
+  assert.equal(project.draft.compositionMode,"cards");
+  assert.deepEqual(project.draft.ideaSlides.map(card=>card.role),["cover","closing"]);
+  project.draft.ideaSlides[0].title="Заголовок обложки";
+  assert.equal(canProceed(project.draft),true);
+  project.draft.ideaSlides.splice(1,0,{
+    id:"middle",order:2,role:"content",eyebrow:"СЛАЙД",title:"Середина",body:"Описание"
+  });
+  assert.equal(persistProjects([project]),true);
+  const stored=readProjects()[0].draft;
+  assert.equal(stored.compositionMode,"cards");
+  assert.deepEqual(stored.ideaSlides.map(card=>card.role),["cover","content","closing"]);
+  assert.equal(stored.ideaSlides[1].body,"Описание");
+});
+
+test("old drafts keep outline mode without losing content",()=>{
+  saved.clear();
+  const old=createProject();
+  delete old.draft.compositionMode;
+  delete old.draft.ideaSlides;
+  old.draft.topic="Прежняя тема";
+  old.draft.source="Старые тезисы для генератора";
+  assert.equal(persistProjects([old]),true);
+  const updated=readProjects()[0].draft;
+  assert.equal(updated.compositionMode,"outline");
+  assert.equal(updated.topic,"Прежняя тема");
+  assert.equal(canProceed(updated),true);
+});
+
+test("untrusted planned slides are bounded and cannot import oversized images",()=>{
+  const draft=sanitizeDraft({compositionMode:"cards",ideaSlides:[
+    {id:"cover",title:"Start",body:"X",eyebrow:"E",image:"data:image/png;base64,abc"},
+    {id:"final",title:"Done",body:"Y",eyebrow:"E"}
+  ]});
+  assert.equal(draft.ideaSlides[0].image,undefined);
+  assert.deepEqual(draft.ideaSlides.map(c=>c.role),["cover","closing"]);
 });

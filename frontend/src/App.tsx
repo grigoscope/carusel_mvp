@@ -9,6 +9,8 @@ import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
 import { historyShortcut, useDraftHistory } from "./history";
+import { IdeaSlideCard } from "./IdeaSlideCard";
+import { composeSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -50,9 +52,8 @@ export default function App() {
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const eyebrowRef = useRef<HTMLTextAreaElement>(null);
+  const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
+  const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
   const [error, setError] = useState("");
@@ -65,11 +66,11 @@ export default function App() {
     startScale: number; x: number; y: number; width: number; height: number;
   } | null>(null);
   const textDraggingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
-    offsetX:number; offsetTop:number; textHeight:number} | null>(null);
+    offsetX:number; offsetTop:number; textHeight:number; startX:number; startY:number; moved:boolean} | null>(null);
   const textResizingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
     corner:string; startX:number; startY:number; rect:TextBlockRect} | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
-  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
+  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody, compositionMode, ideaSlides } = draft;
   const selected = slides[active];
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
   const displayRatio = dimensions.width / dimensions.height;
@@ -190,9 +191,34 @@ export default function App() {
     closeExportMenu();
   }
 
+  function updateIdeaSlide(id: string, field: "title"|"body"|"eyebrow", value: string): void {
+    setDraft(old => {
+      const ideaSlides = old.ideaSlides.map(slide => slide.id === id
+        ? {...slide, [field]:value} : slide);
+      return {...old,ideaSlides,topic:ideaSlides[0]?.title || ""};
+    }, "idea:" + id + ":" + field);
+  }
+
+  function addIdeaSlide(): void {
+    setDraft(old => ({...old,ideaSlides:insertIdeaCard(old.ideaSlides,createLocalId)}));
+  }
+
+  function deleteIdeaSlide(id: string): void {
+    setDraft(old=>({...old,ideaSlides:removeIdeaCard(old.ideaSlides,id)}));
+  }
+
+  function addEditorSlide(): void {
+    if (!selected || slides.length >= 30) return;
+    const middle = newContentSlide(createLocalId);
+    const insertAt = Math.min(active+1,slides.length-1);
+    const next = [...slides];
+    next.splice(insertAt,0,middle);
+    mutateSlides(next,insertAt);
+  }
+
   function goToDesign(): void {
     if (!canProceed(draft)) {
-      setError("Заполни тему (от 3 символов) и описание или тезисы (от 10 символов).");
+      setError(compositionMode === "cards" ? "Заполни заголовки всех карточек." : "Заполни тему и тезисы.");
       return;
     }
     setError("");
@@ -213,26 +239,34 @@ export default function App() {
     let cancelled = false;
     if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
     drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
-      loadedArtworkRef.current ?? undefined, dimensions);
+      loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined);
     if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
           loadedArtworkRef.current = image;
           setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions);
+          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions, editingText ?? undefined);
         }
       }).catch(() => {
         if (!cancelled) setError("Не удалось отобразить изображение на слайде");
       });
     }
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step, dimensions.width, dimensions.height]);
+  }, [selected, platform, theme, active, slides.length, handle, step, editingText, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     setArtworkSelected(false);
     setTextSelected(null);
+    setEditingText(null);
     selectedTextRange.current = null;
   }, [active, projectId, step]);
+
+  useEffect(() => {
+    if (!editingText || !inlineEditorRef.current) return;
+    inlineEditorRef.current.focus();
+    const end = inlineEditorRef.current.value.length;
+    inlineEditorRef.current.setSelectionRange(end,end);
+  }, [editingText, active]);
 
   useEffect(() => {
     if (!textSelected) return;
@@ -293,12 +327,16 @@ export default function App() {
   function updateSelected(field: "title" | "body" | "eyebrow", value: string): void {
     setDraft(old => ({
       ...old,
-      slides: old.slides.map((slide, index) => index === active ? { ...slide, [field]: value } : slide)
+      slides: old.slides.map((slide,index)=>index===active ? {...slide,[field]:value} : slide),
+      ideaSlides: old.compositionMode === "cards"
+        ? old.ideaSlides.map(slide=>slide.id === selected?.id
+          ? {...slide,[field]:value} : slide)
+        : old.ideaSlides
     }), "slide:" + selected?.id + ":" + field);
   }
 
   function textField(key: TextBlockKey): HTMLTextAreaElement | null {
-    return key === "title" ? titleRef.current : key === "body" ? bodyRef.current : eyebrowRef.current;
+    return editingText === key ? inlineEditorRef.current : null;
   }
 
   function rememberTextSelection(key: TextBlockKey): void {
@@ -462,6 +500,7 @@ export default function App() {
           point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
         setArtworkSelected(true);
         setTextSelected(null);
+        setEditingText(null);
         beginGesture();
         draggingRef.current = {
           pointerId:event.pointerId,offsetX:point.x-bounds.x,offsetY:point.y-bounds.y
@@ -484,13 +523,15 @@ export default function App() {
       beginGesture();
       textDraggingRef.current={
         pointerId:event.pointerId,slideId:selected.id,key:field,
-        offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85
+        offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85,
+        startX:event.clientX,startY:event.clientY,moved:false
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
     setTextSelected(null);
+    setEditingText(null);
     setArtworkSelected(false);
   }
 
@@ -507,6 +548,10 @@ export default function App() {
     }
     const textDrag=textDraggingRef.current;
     if (!textDrag || textDrag.pointerId !== event.pointerId || !selected || !textLayout) return;
+    const distance=Math.hypot(event.clientX-textDrag.startX,event.clientY-textDrag.startY);
+    if (!textDrag.moved && distance < 5) return;
+    textDrag.moved=true;
+    setEditingText(null);
     const point=pointerLocation(event);
     const current=selected.textBlocks?.[textDrag.key] ?? placementForRect(textLayout[textDrag.key]);
     changeTextPlacement(textDrag.key,{
@@ -520,8 +565,11 @@ export default function App() {
     const wasDragging = draggingRef.current?.pointerId === event.pointerId ||
       textDraggingRef.current?.pointerId === event.pointerId;
     if (draggingRef.current?.pointerId === event.pointerId) draggingRef.current=null;
+    const clickText=textDraggingRef.current?.pointerId === event.pointerId &&
+      !textDraggingRef.current.moved ? textDraggingRef.current.key : null;
     if (textDraggingRef.current?.pointerId === event.pointerId) textDraggingRef.current=null;
     if (wasDragging) endGesture();
+    if (clickText) setEditingText(clickText);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -661,9 +709,19 @@ export default function App() {
   }, [step, projectId, selected?.id, selected?.image, artworkSelected, premiumOpen]);
 
   function mutateSlides(next: Slide[], nextActive: number): void {
-    patch("slides", next.map((slide, index) => ({ ...slide, order: index + 1 })));
+    const ordered = next.map((slide,index)=>({...slide,order:index+1}));
+    setDraft(old=>({
+      ...old,slides:ordered,
+      ideaSlides:old.compositionMode === "cards"
+        ? ordered.map(slide=>({...slide,image:undefined,imageMode:undefined}))
+        : old.ideaSlides
+    }));
     setActive(Math.max(0, Math.min(nextActive, next.length - 1)));
   }
+
+  useEffect(() => {
+    if (active >= slides.length && slides.length > 0) setActive(slides.length-1);
+  }, [active,slides.length]);
 
   function move(direction: -1 | 1): void {
     const target = active + direction;
@@ -691,6 +749,14 @@ export default function App() {
     setError("");
     setNotice("");
     try {
+      if (compositionMode === "cards") {
+        const prepared = composeSlides(ideaSlides);
+        setDraft(old=>({...old,topic:prepared[0].title,slides:prepared}));
+        setActive(0);
+        setStep(2);
+        setNotice("Карточки готовы. Нажми на текст прямо на слайде для редактирования.");
+        return;
+      }
       const points = source.split(/\r?\n/).filter(line => line.trim()).length;
       const response = await generateCarousel({
         topic, source_text: source, slide_count: Math.min(12, Math.max(3, points + 2)),
@@ -889,16 +955,59 @@ export default function App() {
               ))}
             </div>
           </nav>
-          <div className={"workspace wizard-workspace phase-" + step} key={step}>
+          <div className={"workspace wizard-workspace phase-" + step +
+              (step === 2 ? " editor-wide" : "")} key={step}>
             {step !== 2 && <aside className="panel sidebar wizard-form">
               <div className="wizard-heading">
                 <div className="kicker">ШАГ {step + 1} ИЗ 3</div>
                 <h1>{step === 0 ? "Расскажи об идее." : "Найди свой стиль."}</h1>
                 <p>{step === 0
-                  ? "Начнём с темы и небольшого описания. Остальное настроим на следующих шагах."
+                  ? "Собери обложку, добавь карточки и заверши финальным слайдом. Превью доступно у каждого блока."
                   : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
               </div>
               {step === 0 && <div className="section">
+                <div className="composer-mode" role="group" aria-label="Способ создания карусели">
+                  <button type="button" className={compositionMode === "cards" ? "active" : ""}
+                    aria-pressed={compositionMode === "cards"}
+                    onClick={() => patch("compositionMode","cards")}>По карточкам</button>
+                  <button type="button" className={compositionMode === "outline" ? "active" : ""}
+                    aria-pressed={compositionMode === "outline"}
+                    onClick={() => patch("compositionMode","outline")}>Из тезисов</button>
+                </div>
+                {compositionMode === "cards" ? <>
+                  <p className="composer-intro">Обложка и завершение уже созданы. Добавляй промежуточные карточки по кнопке +.
+                    У каждой можно посмотреть результат до генерации.</p>
+                  <div className="composer-stack">
+                    {ideaSlides.map((slide,index) => <div key={slide.id}>
+                      {slide.role === "closing" && <button type="button"
+                        className="composer-add" onClick={addIdeaSlide}
+                        disabled={ideaSlides.length >= 30}>
+                        <span aria-hidden="true">＋</span> Добавить карточку
+                        <small>{ideaSlides.length} из 30</small>
+                      </button>}
+                      <IdeaSlideCard slide={slide} index={index} total={ideaSlides.length}
+                        platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
+                        theme={theme} handle={handle}
+                        onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
+                        onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
+                    </div>)}
+                  </div>
+                  <label htmlFor="platformCards">Площадка и формат</label>
+                  <select id="platformCards" value={platform}
+                    onChange={e => patch("platform", e.target.value as Platform)}>
+                    {outputFormats.map(format=>(
+                      <option key={format.id} value={format.id}>{format.label} · {format.ratio}</option>
+                    ))}
+                  </select>
+                  {platform === "custom" && <div className="ratio-inputs">
+                    <input aria-label="Части ширины" type="number" min={1} max={30} value={ratioWidth}
+                      onChange={e=>patch("ratioWidth",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
+                    <strong>:</strong>
+                    <input aria-label="Части высоты" type="number" min={1} max={30} value={ratioHeight}
+                      onChange={e=>patch("ratioHeight",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
+                  </div>}
+                  <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
+                </> : <>
                 <div className="idea-tabs" role="tablist" aria-label="Контент карусели">
                   <button type="button" role="tab" aria-selected={ideaTab === "content"}
                     className={ideaTab === "content" ? "active" : ""} onClick={() => setIdeaTab("content")}>Тема и описание</button>
@@ -956,6 +1065,7 @@ export default function App() {
                     <p>{closingBody || "Сохраните пост, чтобы не потерять."}</p>
                   </div>
                 </>}
+                </>}
                 <button className="btn btn-primary full wizard-next" onClick={goToDesign}
                   disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
               </div>}
@@ -984,7 +1094,8 @@ export default function App() {
               <button className="btn" onClick={() => goToStep(0)}>← Назад</button>
               <button className="btn btn-primary" onClick={() => void runGeneration()}
                 disabled={busy || imageBusy || !!exportBusy || !canProceed(draft)}>
-                {busy ? "Собираем..." : slides.length ? "Пересобрать →" : "Создать карусель →"}
+                {busy ? "Собираем..." : compositionMode === "cards" ? "Открыть редактор →"
+                  : slides.length ? "Пересобрать →" : "Создать карусель →"}
               </button>
             </div>
             {!!slides.length && <p className="help">Пересборка заменит текущие слайды и их изображения.
@@ -1063,10 +1174,45 @@ export default function App() {
                       ))}
                     </div>
                   )}
+                  {editingText && selected && selectedTextRect && textSelectionStyle && (
+                    <textarea ref={inlineEditorRef}
+                      className="inline-slide-textarea"
+                      aria-label={"Редактировать " + (editingText === "title" ? "заголовок" : editingText === "body" ? "основной текст" : "надпись")}
+                      style={{
+                        ...textSelectionStyle,
+                        fontSize: `${selectedTextRect.fontSize / dimensions.width * 100}cqw`,
+                        lineHeight: `${selectedTextRect.lineHeight / dimensions.width * 100}cqw`,
+                        fontWeight: selectedTextRect.weight,
+                        color: editingText === "body" ? themes[theme].muted : themes[theme].foreground,
+                        minHeight: `${selectedTextRect.fontSize * 1.8 / dimensions.height * 100}%`
+                      }}
+                      maxLength={editingText === "title" ? 250 : editingText === "body" ? 1100 : 100}
+                      value={selected[editingText]}
+                      onChange={e => updateSelected(editingText,e.target.value)}
+                      onSelect={() => rememberTextSelection(editingText)}
+                      onKeyDown={event => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setEditingText(null);
+                        } else handleTextKey(event,editingText);
+                      }}
+                      onBlur={() => setEditingText(null)}
+                    />
+                  )}
                   {textSelected && selectedTextRect && textSelectionStyle && (
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
                       <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <button type="button" title="Редактировать на слайде"
+                          onMouseDown={e=>e.preventDefault()}
+                          onClick={() => setEditingText(textSelected)}>✎</button>
+                        <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
+                        <button type="button" title="Курсив" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
+                        <button type="button" title="Зачеркнуть" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
                         <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
@@ -1103,60 +1249,27 @@ export default function App() {
               ))}
             </div>
           )}
+          {!!slides.length && (
+            <div className="slide-actions-bar" aria-label="Управление слайдами">
+              <button type="button" className="btn btn-primary" onClick={addEditorSlide}
+                disabled={slides.length >= 30}>＋ Добавить слайд</button>
+              <button type="button" className="btn" onClick={() => move(-1)}
+                disabled={active === 0}>← Сдвинуть</button>
+              <button type="button" className="btn" onClick={() => move(1)}
+                disabled={active === slides.length-1}>Сдвинуть →</button>
+              <button type="button" className="btn" onClick={duplicate}
+                disabled={slides.length >= 30}>Дублировать</button>
+              <button type="button" className="btn btn-danger" onClick={remove}
+                disabled={slides.length <= 1}>Удалить слайд</button>
+            </div>
+          )}
           {(exportBusy || exportProgress) && (
             <div className="export-status" role="status" aria-live="polite">{exportProgress}</div>
           )}
 
         </main>}
 
-        {step === 2 && <aside className="panel inspector">
-          <div className="section-title"><span>03</span> Редактор слайда</div>
-          {selected ? (
-            <>
-              <div className="inspector-badge">{selected.role === "cover" ? "ОБЛОЖКА" :
-                selected.role === "closing" ? "ЗАКЛЮЧЕНИЕ" : "СОДЕРЖАНИЕ"}</div>
-              <div className="markdown-editor-hint">Выдели фрагмент текста ниже и выбери стиль. Текстовые блоки можно двигать прямо на слайде.</div>
-              <div className="markdown-toolbar" aria-label="Форматирование Markdown">
-                <button type="button" title="Жирный (**текст**)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
-                <button type="button" title="Курсив (*текст*)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
-                <button type="button" title="Зачёркнутый (~~текст~~)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
-                <button type="button" title="Моноширинный (`код`)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("`")}><code>{"{ }"}</code></button>
-              </div>
-              <label htmlFor="eyebrow">Надпись над заголовком</label>
-              <textarea id="eyebrow" rows={2} ref={eyebrowRef} maxLength={100} value={selected.eyebrow}
-                onSelect={() => rememberTextSelection("eyebrow")}
-                onKeyDown={event => handleTextKey(event,"eyebrow")}
-                onChange={e => updateSelected("eyebrow", e.target.value)} />
-              <label htmlFor="slideTitle">Заголовок</label>
-              <textarea id="slideTitle" rows={4} ref={titleRef} maxLength={250} value={selected.title}
-                onSelect={() => rememberTextSelection("title")}
-                onKeyDown={event => handleTextKey(event,"title")}
-                onChange={e => updateSelected("title", e.target.value)} />
-              <label htmlFor="slideBody">Основной текст</label>
-              <textarea id="slideBody" rows={8} ref={bodyRef} maxLength={1100} value={selected.body}
-                onSelect={() => rememberTextSelection("body")}
-                onKeyDown={event => handleTextKey(event,"body")}
-                onChange={e => updateSelected("body", e.target.value)} />
-              <div className="inspector-buttons">
-                <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>
-                <button className="btn" onClick={duplicate} disabled={slides.length >= 30}>Копия</button>
-                <button className="btn" onClick={() => move(1)} disabled={active === slides.length - 1} title="Сдвинуть правее">→</button>
-                <button className="btn btn-danger" onClick={remove} disabled={slides.length <= 1}>Удалить</button>
-              </div>
-              <div className="info-block">
-                <strong>Готово к публикации</strong>
-                <p>PNG, ZIP и PDF доступны в меню «Экспорт» наверху.</p>
-                <p>{dimensions.width} × {dimensions.height} px</p>
-              </div>
-            </>
-          ) : (
-            <div className="inspector-empty">Сначала соберите карусель. Здесь появится редактор каждого слайда.</div>
-          )}
-        </aside>}
+
           </div>
         </>
       )}

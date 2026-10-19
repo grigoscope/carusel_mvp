@@ -1,4 +1,5 @@
 import type { Language, Platform, Slide, ThemeName } from "./types";
+import { newIdeaSlides, validateIdeaSlides } from "./ideaComposer.js";
 
 export interface Draft {
   topic: string;
@@ -13,6 +14,8 @@ export interface Draft {
   theme: ThemeName;
   handle: string;
   slides: Slide[];
+  compositionMode: "cards" | "outline";
+  ideaSlides: Slide[];
 }
 
 export interface LocalProject {
@@ -47,7 +50,9 @@ export function emptyDraft(): Draft {
     closingBody: "Сохраните пост, чтобы не потерять.",
     theme: "latte",
     handle: "@your.handle",
-    slides: []
+    slides: [],
+    compositionMode: "cards",
+    ideaSlides: newIdeaSlides(createLocalId)
   };
 }
 
@@ -115,6 +120,21 @@ export function sanitizeDraft(value: unknown): Draft {
     closingBody: typeof value.closingBody === "string" ? value.closingBody.slice(0, 1100) : base.closingBody,
     theme: THEMES.includes(value.theme as ThemeName) ? value.theme as ThemeName : base.theme,
     handle: typeof value.handle === "string" ? value.handle.slice(0, 50) : base.handle,
+    // Keep legacy outline projects in the old flow; new projects start with cards.
+    compositionMode: value.compositionMode === "cards" ? "cards" : "outline",
+    ideaSlides: Array.isArray(value.ideaSlides) && value.ideaSlides.length >= 2
+      ? value.ideaSlides.slice(0,30).filter((item): item is Record<string,unknown> =>
+          isObject(item) && typeof item.id === "string" &&
+          typeof item.title === "string" && typeof item.body === "string" &&
+          typeof item.eyebrow === "string"
+        ).map((item,index,list)=>({
+          id:String(item.id).slice(0,100), order:index+1,
+          role:(index===0?"cover":index===list.length-1?"closing":"content") as Slide["role"],
+          title:String(item.title).slice(0,250),
+          body:String(item.body).slice(0,1100),
+          eyebrow:String(item.eyebrow).slice(0,100)
+        }))
+      : base.ideaSlides,
     slides
   };
 }
@@ -200,5 +220,7 @@ export function persistProjects(projects: LocalProject[]): boolean {
 }
 
 export function canProceed(draft: Draft): boolean {
-  return draft.topic.trim().length >= 3 && draft.source.trim().length >= 10;
+  return draft.compositionMode === "cards"
+    ? validateIdeaSlides(draft.ideaSlides)
+    : draft.topic.trim().length >= 3 && draft.source.trim().length >= 10;
 }

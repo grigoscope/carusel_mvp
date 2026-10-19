@@ -894,6 +894,7 @@ export default function App() {
         onClose={() => setAccountDialogOpen(false)}
         account={account}
         onAuthenticated={setAccount}
+        onSessionInvalidated={() => setAccount(null)}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
         onImport={importFromAccount}

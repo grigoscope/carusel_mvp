@@ -9,6 +9,7 @@ interface Props {
   onClose: () => void;
   account: Account | null;
   onAuthenticated: (account: Account) => void;
+  onSessionInvalidated: () => void;
   onSignedOut: () => Promise<void>;
   onBackup: () => Promise<string>;
   onImport: () => Promise<string>;
@@ -17,7 +18,7 @@ interface Props {
 type Mode = "login" | "register" | "recovery" | "verify" | "reset";
 
 export function AccountDialog({
-  open, onClose, account, onAuthenticated, onSignedOut, onBackup, onImport, localCount
+  open, onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>("login");
@@ -89,6 +90,7 @@ export function AccountDialog({
       if (mode === "reset") {
         if (password !== confirmPassword) throw new Error("Пароли не совпадают.");
         await resetPassword(token, password);
+        onSessionInvalidated();
         setPassword("");
         setConfirmPassword("");
         setToken("");
@@ -117,7 +119,7 @@ export function AccountDialog({
     <div className="account-panel">
       <button type="button" className="account-close" onClick={onClose} aria-label="Закрыть">×</button>
       <span className="account-eyebrow">SWIPELAB · ЛИЧНОЕ ПРОСТРАНСТВО</span>
-      {account ? <>
+      {account && mode !== "reset" && mode !== "verify" ? <>
         <h2 id="account-title">Твой аккаунт.</h2>
         <p className="account-user-email">{account.email}</p>
         <span className="account-tier">Тариф {account.plan === "free" ? "Free" : account.plan}</span>

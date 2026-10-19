@@ -96,6 +96,9 @@ test("reopening editor from cards keeps images, position and font adjustments",(
   ];
   const cards=old.map(({id,order,role,eyebrow,title,body})=>({id,order,role,eyebrow,title,body}));
   cards[0].title="Новый заголовок";
+  // Card plans generated from editor reordering explicitly strip large images.
+  cards[0].image=undefined;
+  cards[0].imageMode=undefined;
   const restored=reconcileComposedSlides(cards,old);
   assert.equal(restored[0].title,"Новый заголовок");
   assert.equal(restored[0].image,old[0].image);

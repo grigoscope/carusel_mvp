@@ -53,7 +53,8 @@ export function illustrationBounds(
   const rawWidth = picture?.naturalWidth && picture.naturalWidth > 0 ? picture.naturalWidth : 1;
   const rawHeight = picture?.naturalHeight && picture.naturalHeight > 0 ? picture.naturalHeight : 1;
   const aspect = rawHeight / rawWidth;
-  const w = Math.min(width * scale, width * .90, height * .54 / aspect);
+  const maxWidth = Math.min(width * .86, height * .58 / aspect);
+  const w = maxWidth * (scale / .75);
   const h = w * aspect;
   const coordinateX = (slide.imageX ?? .56) * width;
   const coordinateY = (slide.imageY ?? .50) * height;

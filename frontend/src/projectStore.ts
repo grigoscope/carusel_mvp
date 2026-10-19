@@ -1,5 +1,6 @@
 import type { Language, Platform, Slide, ThemeName } from "./types";
 import { newIdeaSlides, validateIdeaSlides } from "./ideaComposer.js";
+import { IMAGE_SCALE_MIN, IMAGE_SCALE_MAX, TEXT_FONT_MIN, TEXT_FONT_MAX } from "./editorSizing.js";
 
 export interface Draft {
   topic: string;
@@ -86,7 +87,7 @@ export function sanitizeDraft(value: unknown): Draft {
       imageY: typeof item.imageY === "number" && Number.isFinite(item.imageY)
         ? Math.max(0, Math.min(1, item.imageY)) : undefined,
       imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
-        ? Math.max(.16, Math.min(.75, item.imageScale)) : undefined,
+        ? Math.max(IMAGE_SCALE_MIN, Math.min(IMAGE_SCALE_MAX, item.imageScale)) : undefined,
       textBlocks: isObject(item.textBlocks)
         ? Object.fromEntries((["title", "body", "eyebrow"] as const).flatMap(key => {
             const entry = item.textBlocks as Record<string, unknown>;
@@ -99,7 +100,7 @@ export function sanitizeDraft(value: unknown): Draft {
               x: bounded(config.x, .08, 0, .95),
               y: bounded(config.y, .25, .03, .94),
               width: bounded(config.width, .65, .16, .92),
-              fontScale: bounded(config.fontScale, 1, .55, 1.7)
+              fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX)
             }]] as const;
           }))
         : undefined

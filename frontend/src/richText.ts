@@ -15,6 +15,7 @@ const emptyStyle = {bold:false, italic:false, strike:false, code:false};
 export function parseInlineMarkdown(value: string): RichSpan[] {
   const spans: RichSpan[] = [];
   const style = {...emptyStyle};
+  const opened: Partial<Record<"bold" | "italic" | "strike" | "code",string>> = {};
   let buffer = "";
   const flush = () => {
     if (buffer) spans.push({text:buffer,...style});
@@ -29,11 +30,21 @@ export function parseInlineMarkdown(value: string): RichSpan[] {
       ["**","bold"],["__","bold"],["~~","strike"],
       ["*","italic"],["_","italic"],["`","code"]
     ] as const) {
-      if (value.startsWith(mark,i) && value.indexOf(mark,i+mark.length)>=0) {
+      if (!value.startsWith(mark,i)) continue;
+      if (opened[field] === mark) {
         flush();
-        style[field] = !style[field];
+        style[field] = false;
+        delete opened[field];
         i += mark.length;
-        found=true;
+        found = true;
+        break;
+      }
+      if (!opened[field] && value.indexOf(mark,i+mark.length)>=0) {
+        flush();
+        style[field] = true;
+        opened[field] = mark;
+        i += mark.length;
+        found = true;
         break;
       }
     }

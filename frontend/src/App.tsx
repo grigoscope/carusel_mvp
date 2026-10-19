@@ -199,8 +199,11 @@ export default function App() {
     }, "idea:" + id + ":" + field);
   }
 
-  function addIdeaSlide(): void {
-    setDraft(old => ({...old,ideaSlides:insertIdeaCard(old.ideaSlides,createLocalId)}));
+  function addIdeaSlide(beforeIndex: number): void {
+    setDraft(old => ({
+      ...old,
+      ideaSlides: insertIdeaCard(old.ideaSlides, createLocalId, beforeIndex)
+    }));
   }
 
   function deleteIdeaSlide(id: string): void {
@@ -975,22 +978,29 @@ export default function App() {
                     onClick={() => patch("compositionMode","outline")}>Из тезисов</button>
                 </div>
                 {compositionMode === "cards" ? <>
-                  <p className="composer-intro">Обложка и завершение уже созданы. Добавляй промежуточные карточки по кнопке +.
-                    У каждой можно посмотреть результат до генерации.</p>
-                  <div className="composer-stack">
-                    {ideaSlides.map((slide,index) => <div key={slide.id}>
-                      {slide.role === "closing" && <button type="button"
-                        className="composer-add" onClick={addIdeaSlide}
-                        disabled={ideaSlides.length >= 30}>
-                        <span aria-hidden="true">＋</span> Добавить карточку
-                        <small>{ideaSlides.length} из 30</small>
-                      </button>}
-                      <IdeaSlideCard slide={slide} index={index} total={ideaSlides.length}
-                        platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
-                        theme={theme} handle={handle}
-                        onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
-                        onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
-                    </div>)}
+                  <p className="composer-intro">Обложка и финал уже на месте. Добавляй новые слайды между любыми карточками и проверяй результат во вкладке «Превью».</p>
+                  <div className="composer-stack" aria-label="Последовательность слайдов">
+                    {ideaSlides.map((slide, index) => (
+                      <div className="composer-stack-entry" key={slide.id}>
+                        {index > 0 && (
+                          <div className="composer-insert-row">
+                            <button type="button" className="composer-add"
+                              onClick={() => addIdeaSlide(index)}
+                              disabled={ideaSlides.length >= 30}
+                              title={ideaSlides.length >= 30 ? "Максимум 30 слайдов" : "Вставить слайд здесь"}
+                              aria-label={`Добавить слайд между ${index} и ${index + 1}`}>
+                              <span className="composer-add-icon" aria-hidden="true">＋</span>
+                              <span>Добавить слайд</span>
+                            </button>
+                          </div>
+                        )}
+                        <IdeaSlideCard slide={slide} index={index} total={ideaSlides.length}
+                          platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
+                          theme={theme} handle={handle}
+                          onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
+                          onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
+                      </div>
+                    ))}
                   </div>
                   <label htmlFor="platformCards">Площадка и формат</label>
                   <select id="platformCards" value={platform}

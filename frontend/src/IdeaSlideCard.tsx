@@ -27,11 +27,19 @@ export function IdeaSlideCard({
       drawSlide(canvasRef.current,slide,platform,theme,index,total,handle,undefined,dimensions);
     }
   },[preview,slide,platform,theme,index,total,handle,dimensions.width,dimensions.height]);
-  const label=slide.role==="cover"?"Обложка":slide.role==="closing"?"Финальный слайд":`Карточка ${index+1}`;
-  return <section className="composer-card" aria-label={label}>
+  const label=slide.role==="cover"?"Обложка":slide.role==="closing"?"Финальный слайд":`Слайд ${index+1}`;
+  const roleHint = slide.role === "cover" ? "Первое впечатление"
+    : slide.role === "closing" ? "Завершение карусели"
+    : "Основная мысль";
+  return <section className={`composer-card composer-card--${slide.role}`} aria-label={label}>
     <div className="composer-card-heading">
-      <div><small>{String(index+1).padStart(2,"0")} / {String(total).padStart(2,"0")}</small>
-        <strong>{label}</strong></div>
+      <div className="composer-card-identity">
+        <span className="composer-card-index">{String(index+1).padStart(2,"0")}</span>
+        <div className="composer-card-heading-text">
+          <strong>{label}</strong>
+          <small>{roleHint}</small>
+        </div>
+      </div>
       <div className="composer-card-actions">
         {onDelete && <button type="button" className="composer-remove" onClick={onDelete}
           aria-label={"Удалить "+label}>Удалить</button>}
@@ -57,7 +65,7 @@ export function IdeaSlideCard({
         value={slide.title} onChange={e=>onChange("title",e.target.value)}
         placeholder="О чём этот слайд?"/>
       <label htmlFor={"body-"+slide.id}>Описание</label>
-      <textarea id={"body-"+slide.id} rows={4} maxLength={1100}
+      <textarea id={"body-"+slide.id} rows={3} maxLength={1100}
         value={slide.body} onChange={e=>onChange("body",e.target.value)}
         placeholder="Раскрой идею несколькими предложениями"/>
     </div>}

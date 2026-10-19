@@ -49,3 +49,31 @@ test("composing does not change the original planned card objects",()=>{
   output[0].title="Edited";
   assert.equal(plan[0].title,"Cover");
 });
+
+test("the compact add control inserts at each requested gap, not only near the finale", () => {
+  const plan = newIdeaSlides(id);
+  const withFirst = insertIdeaCard(plan, id, 1);
+  const withEarlier = insertIdeaCard(withFirst, id, 1);
+  assert.equal(withEarlier.length, 4);
+  assert.deepEqual(withEarlier.map(x => x.role), ["cover", "content", "content", "closing"]);
+  assert.equal(withEarlier[1].id !== withFirst[1].id, true);
+  assert.equal(withEarlier[2].id, withFirst[1].id);
+  assert.deepEqual(withEarlier.map(x => x.order), [1, 2, 3, 4]);
+  assert.deepEqual(plan.map(x => x.role), ["cover", "closing"], "original plan unchanged");
+});
+
+test("requested insertion position is bounded and cannot displace cover/finale", () => {
+  const start = newIdeaSlides(id);
+  for (const index of [-30, 0, 1, 500, Infinity, NaN]) {
+    const result = insertIdeaCard(start, id, index);
+    assert.deepEqual(result.map(x => x.role), ["cover", "content", "closing"]);
+    assert.equal(result[0].id, start[0].id);
+    assert.equal(result.at(-1).id, start.at(-1).id);
+  }
+  const full = Array.from({length: 28}, (_,i) => ({
+    id:"f"+i,order:i+2,role:"content",eyebrow:"",title:"test",body:""
+  }));
+  const atLimit = [start[0], ...full, start[1]];
+  assert.equal(atLimit.length, 30);
+  assert.equal(insertIdeaCard(atLimit, id, 4), atLimit);
+});

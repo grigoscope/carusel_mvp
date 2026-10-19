@@ -27,10 +27,22 @@ export function composeSlides(slides: Slide[]): Slide[] {
   }));
 }
 
-export function insertIdeaCard(slides: Slide[], makeId:()=>string): Slide[] {
-  if(slides.length>=30) return slides;
-  return [...slides.slice(0,-1),newContentSlide(makeId),slides[slides.length-1]]
-    .map((slide,index)=>({...slide,order:index+1}));
+/**
+ * Insert a content card at the requested visual gap (1 = after cover).
+ * Existing callers without an index keep adding immediately before closing.
+ */
+export function insertIdeaCard(
+  slides: Slide[], makeId: () => string, beforeIndex = slides.length - 1
+): Slide[] {
+  if (slides.length >= 30 || slides.length < 2) return slides;
+  const at = Number.isFinite(beforeIndex)
+    ? Math.max(1, Math.min(slides.length - 1, Math.trunc(beforeIndex)))
+    : slides.length - 1;
+  return [
+    ...slides.slice(0, at),
+    newContentSlide(makeId),
+    ...slides.slice(at)
+  ].map((slide, index) => ({ ...slide, order: index + 1 }));
 }
 
 export function removeIdeaCard(slides: Slide[],id:string): Slide[] {

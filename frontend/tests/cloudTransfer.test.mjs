@@ -60,3 +60,33 @@ test("download never deletes local copy even if cloud list is empty", async () =
   assert.deepEqual(result.incoming, []);
   assert.equal(result.copied, 0);
 });
+
+
+test("cloud download preserves cards-only drafts, pictures and manually resized text", async () => {
+  const draft = {
+    topic: "Карусель", source: "", compositionMode: "cards", slides: [
+      {
+        id: "s1", order: 1, role: "cover", eyebrow: "РЕЗУЛЬТАТЫ",
+        title: "Были ли вы за границей?", body: "История опроса",
+        image: "data:image/png;base64,AAAA", imageMode: "illustration",
+        imageScale: 1.05, imageX: .2, imageY: .3,
+        textBlocks: { title: {x:.11,y:.28,width:.75,fontScale:2.3} }
+      },
+      {id:"s2",order:2,role:"closing",eyebrow:"ФИНАЛ",
+       title:"Что попробуете первым?",body:"Сохраните пост"}
+    ],
+    ideaSlides: [
+      {id:"s1",order:1,role:"cover",eyebrow:"РЕЗУЛЬТАТЫ",title:"Были ли вы за границей?",body:"История опроса"},
+      {id:"s2",order:2,role:"closing",eyebrow:"ФИНАЛ",title:"Что попробуете первым?",body:"Сохраните пост"}
+    ]
+  };
+  const result = await collectMissingCloudProjects([], [remote(idA)],
+    async id => ({...remote(id), draft}));
+  assert.equal(result.copied,1);
+  const imported = result.incoming[0].draft;
+  assert.equal(imported.compositionMode,"cards");
+  assert.equal(imported.slides[0].imageScale,1.05);
+  assert.equal(imported.slides[0].textBlocks.title.fontScale,2.3);
+  assert.equal(imported.ideaSlides[0].id,"s1");
+  assert.equal(imported.slides[0].image,"data:image/png;base64,AAAA");
+});

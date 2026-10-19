@@ -1007,6 +1007,23 @@ export default function App() {
                       ))}
                     </div>
                   )}
+                  {textSelected && selectedTextRect && textSelectionStyle && (
+                    <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
+                      <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
+                        <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
+                        <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
+                        <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
+                      </div>
+                      {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
+                        <button key={corner} type="button" className={`text-resize-handle handle-${corner}`}
+                          aria-label={"Изменить размер блока: " + corner}
+                          onPointerDown={event => startTextResize(event,corner)}
+                          onPointerMove={resizeText}
+                          onPointerUp={endTextResize} onPointerCancel={endTextResize} />
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
                   onClick={() => setActive(i => i + 1)}>›</button>
@@ -1042,14 +1059,31 @@ export default function App() {
             <>
               <div className="inspector-badge">{selected.role === "cover" ? "ОБЛОЖКА" :
                 selected.role === "closing" ? "ЗАКЛЮЧЕНИЕ" : "СОДЕРЖАНИЕ"}</div>
+              <div className="markdown-editor-hint">Выдели фрагмент текста ниже и выбери стиль. Текстовые блоки можно двигать прямо на слайде.</div>
+              <div className="markdown-toolbar" aria-label="Форматирование Markdown">
+                <button type="button" title="Жирный (**текст**)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
+                <button type="button" title="Курсив (*текст*)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
+                <button type="button" title="Зачёркнутый (~~текст~~)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
+                <button type="button" title="Моноширинный (`код`)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("`")}><code>{"{ }"}</code></button>
+              </div>
               <label htmlFor="eyebrow">Надпись над заголовком</label>
-              <input id="eyebrow" maxLength={100} value={selected.eyebrow}
+              <textarea id="eyebrow" rows={2} ref={eyebrowRef} maxLength={100} value={selected.eyebrow}
+                onSelect={() => rememberTextSelection("eyebrow")}
+                onKeyDown={event => handleTextKey(event,"eyebrow")}
                 onChange={e => updateSelected("eyebrow", e.target.value)} />
               <label htmlFor="slideTitle">Заголовок</label>
-              <textarea id="slideTitle" rows={4} maxLength={250} value={selected.title}
+              <textarea id="slideTitle" rows={4} ref={titleRef} maxLength={250} value={selected.title}
+                onSelect={() => rememberTextSelection("title")}
+                onKeyDown={event => handleTextKey(event,"title")}
                 onChange={e => updateSelected("title", e.target.value)} />
               <label htmlFor="slideBody">Основной текст</label>
-              <textarea id="slideBody" rows={8} maxLength={1100} value={selected.body}
+              <textarea id="slideBody" rows={8} ref={bodyRef} maxLength={1100} value={selected.body}
+                onSelect={() => rememberTextSelection("body")}
+                onKeyDown={event => handleTextKey(event,"body")}
                 onChange={e => updateSelected("body", e.target.value)} />
               <div className="inspector-buttons">
                 <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>

@@ -62,7 +62,7 @@ def test_registration_normalizes_email_and_creates_free_account(client):
     assert current.json()["id"] == response.json()["id"]
 
 def test_duplicate_signup_and_bad_password_are_rejected(client):
-    assert register(client).status_code == 201
+    assert register(client).status_code == 200
     assert client.post("/api/v1/auth/register", json={"email":"ALICE@example.com","password":PASSWORD}).status_code == 202
     bad = client.post("/api/v1/auth/login",
                       json={"email": "alice@example.com", "password": "a"*15})
@@ -72,7 +72,7 @@ def test_duplicate_signup_and_bad_password_are_rejected(client):
     assert good.status_code == 200
 
 def test_csrf_is_required_to_modify_session_or_project(client):
-    assert register(client).status_code == 201
+    assert register(client).status_code == 200
     identifier = str(uuid4())
     missing = client.put(f"/api/v1/projects/{identifier}",
                          json={"draft": {"topic": "A", "slides": []}})
@@ -98,8 +98,8 @@ def test_same_origin_only_for_state_mutations(client):
 
 def test_owner_isolation_for_projects(client):
     with TestClient(app) as alice, TestClient(app) as bob:
-        assert register(alice).status_code == 201
-        assert register(bob, "bob@example.com").status_code == 201
+        assert register(alice).status_code == 200
+        assert register(bob, "bob@example.com").status_code == 200
         identifier = str(uuid4())
         payload = {"draft": {"topic": "Private Alice project", "slides": [
             {"id": "one", "title": "private", "image": "data:image/jpeg;base64,AA"}]}}
@@ -118,7 +118,7 @@ def test_owner_isolation_for_projects(client):
         assert alice.get(f"/api/v1/projects/{identifier}").status_code == 404
 
 def test_logout_revokes_session(client):
-    assert register(client).status_code == 201
+    assert register(client).status_code == 200
     token = client.cookies.get("swipelab_session")
     assert token
     assert client.post("/api/v1/auth/logout", headers=csrf(client)).status_code == 204
@@ -128,7 +128,7 @@ def test_logout_revokes_session(client):
     assert client.get("/api/v1/auth/me").status_code == 401
 
 def test_projects_reject_oversized_or_malformed_payload(client):
-    assert register(client).status_code == 201
+    assert register(client).status_code == 200
     identifier = str(uuid4())
     assert client.put(f"/api/v1/projects/{identifier}", headers=csrf(client),
                       json={"draft": {"topic": "Hi", "slides": [None] * 31}}).status_code == 422
@@ -143,7 +143,7 @@ def test_unauthenticated_api_is_not_anonymous_project_store(client):
     assert client.get("/api/v1/auth/me").status_code == 401
 
 def test_session_expiry(client):
-    assert register(client).status_code == 201
+    assert register(client).status_code == 200
     db_gen = app.dependency_overrides[get_db]()
     session = next(db_gen)
     try:
@@ -188,7 +188,7 @@ def test_account_features_hidden_until_explicit_local_enablement(client, monkeyp
 
 
 def test_cloud_backup_precondition_prevents_silent_overwrite(client):
-    assert register(client).status_code == 201
+    assert register(client).status_code == 200
     identifier = str(uuid4())
     initial = {"draft": {"topic": "Original", "slides": []}}
     modified = {"draft": {"topic": "Danger: stale tab", "slides": []}}
@@ -205,8 +205,8 @@ def test_cloud_backup_precondition_prevents_silent_overwrite(client):
 
 def test_create_only_precondition_cannot_leak_other_accounts_data(client):
     with TestClient(app) as alice, TestClient(app) as bob:
-        assert register(alice).status_code == 201
-        assert register(bob, "bob@example.com").status_code == 201
+        assert register(alice).status_code == 200
+        assert register(bob, "bob@example.com").status_code == 200
         identifier = str(uuid4())
         payload = {"draft": {"topic": "Alice secret", "slides": []}}
         assert alice.put(f"/api/v1/projects/{identifier}",

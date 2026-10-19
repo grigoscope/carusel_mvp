@@ -63,7 +63,7 @@ def register(data: Credentials, request: Request, db: Session = Depends(get_db))
     except IntegrityError:
         db.rollback()
         return MessageView(message="Если адрес доступен, проверьте почту")
-    return MessageView(message="Проверьте почту для подтверждения аккаунта")
+    return MessageView(message="Если адрес доступен, проверьте почту")
 
 
 @router.post("/auth/resend-verification", response_model=MessageView, status_code=202)

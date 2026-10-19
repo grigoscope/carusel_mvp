@@ -39,7 +39,7 @@ export default function App() {
   const [ideaTab, setIdeaTab] = useState<"content" | "closing">("content");
   const {
     draft, setDraft, resetDraft, undo, redo, beginGesture, endGesture,
-    canUndo, canRedo, undoCount, redoCount
+    canUndo, canRedo
   } = useDraftHistory(emptyDraft());
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);

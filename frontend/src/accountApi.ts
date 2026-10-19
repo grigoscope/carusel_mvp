@@ -1,0 +1,106 @@
+/** Account endpoints are opt-in. Never store session tokens in browser storage. */
+export interface Account {
+  id: string;
+  email: string;
+  plan: "free" | "premium" | string;
+}
+export interface RemoteProjectSummary {
+  id: string;
+  topic: string;
+  created_at: number;
+  updated_at: number;
+}
+export interface RemoteProject extends RemoteProjectSummary {
+  draft: unknown;
+}
+
+function csrfToken(): string {
+  const match = document.cookie.split(";").map(cookie => cookie.trim())
+    .find(cookie => cookie.startsWith("swipelab_csrf="));
+  return match ? decodeURIComponent(match.slice("swipelab_csrf=".length)) : "";
+}
+
+export class AccountError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = "AccountError";
+  }
+}
+
+async function send<T>(path: string, init: RequestInit = {}, mutation = false): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set("Content-Type", "application/json");
+  if (mutation) headers.set("X-CSRF-Token", csrfToken());
+  let response: Response;
+  try {
+    response = await fetch("/api/v1" + path, {
+      ...init, credentials: "same-origin", cache: "no-store", headers
+    });
+  } catch {
+    throw new AccountError(0, "Нет связи с сервером. Попробуй позже.");
+  }
+  if (!response.ok) {
+    const friendly: Record<number, string> = {
+      400: "Проверь введённые данные.",
+      401: "Неверная почта или пароль, либо сессия истекла.",
+      403: "Сессия изменилась. Обнови страницу и попробуй снова.",
+      404: "Проект недоступен.",
+      409: "Такой email или проект уже существует, либо достигнут лимит.",
+      412: "Копия проекта уже появилась в облаке. Проверь список перед повторной попыткой.",
+      422: "Проверь почту, пароль и размер проекта.",
+      429: "Слишком много попыток. Попробуй позже.",
+      503: "Аккаунты сейчас недоступны."
+    };
+    throw new AccountError(response.status, friendly[response.status] ?? "Не удалось выполнить действие.");
+  }
+  if (response.status === 204) return undefined as T;
+  return await response.json() as T;
+}
+
+export async function accountFeatureAvailable(): Promise<boolean> {
+  try {
+    const response = await send<{ accounts_enabled: boolean }>("/features");
+    return response.accounts_enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function currentAccount(): Promise<Account | null> {
+  try {
+    return await send<Account>("/auth/me");
+  } catch (cause) {
+    if (cause instanceof AccountError && cause.status === 401) return null;
+    throw cause;
+  }
+}
+
+export function registerAccount(email: string, password: string): Promise<Account> {
+  return send<Account>("/auth/register", {
+    method: "POST", body: JSON.stringify({ email, password })
+  });
+}
+
+export function loginAccount(email: string, password: string): Promise<Account> {
+  return send<Account>("/auth/login", {
+    method: "POST", body: JSON.stringify({ email, password })
+  });
+}
+
+export function logoutAccount(): Promise<void> {
+  return send<void>("/auth/logout", { method: "POST" }, true);
+}
+
+export function listCloudProjects(): Promise<RemoteProjectSummary[]> {
+  return send<RemoteProjectSummary[]>("/projects");
+}
+
+export function getCloudProject(id: string): Promise<RemoteProject> {
+  return send<RemoteProject>("/projects/" + encodeURIComponent(id));
+}
+
+export function storeCloudProject(id: string, draft: object): Promise<RemoteProject> {
+  return send<RemoteProject>("/projects/" + encodeURIComponent(id), {
+    method: "PUT", headers: { "If-None-Match": "*" }, body: JSON.stringify({ draft })
+  }, true);
+}

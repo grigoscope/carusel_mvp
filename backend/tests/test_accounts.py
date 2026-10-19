@@ -158,3 +158,52 @@ def test_existing_anonymous_generator_survives(client):
         "topic": "Hello world", "source_text": "One: Details of the thing.", "slide_count": 3,
     })
     assert response.status_code == 200
+
+def test_account_features_hidden_until_explicit_local_enablement(client, monkeypatch):
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "sqlite:///dev-test.db")
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": False}
+    # Existing unit-test fixture injects a DB directly. Test the real guarded
+    # dependency here so an accidental production rollout fails closed.
+    override = app.dependency_overrides.pop(get_db)
+    try:
+        assert client.get("/api/v1/projects").status_code == 503
+    finally:
+        app.dependency_overrides[get_db] = override
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
+    monkeypatch.delenv("CARUSEL_ACCOUNTS_PUBLIC_READY", raising=False)
+    monkeypatch.delenv("CARUSEL_ENV", raising=False)
+
+
+def test_cloud_backup_precondition_prevents_silent_overwrite(client):
+    assert register(client).status_code == 201
+    identifier = str(uuid4())
+    initial = {"draft": {"topic": "Original", "slides": []}}
+    modified = {"draft": {"topic": "Danger: stale tab", "slides": []}}
+    create_only = {**csrf(client), "If-None-Match": "*"}
+    assert client.put(f"/api/v1/projects/{identifier}", headers=create_only,
+                      json=initial).status_code == 200
+    conflict = client.put(f"/api/v1/projects/{identifier}", headers=create_only,
+                          json=modified)
+    assert conflict.status_code == 412
+    stored = client.get(f"/api/v1/projects/{identifier}")
+    assert stored.status_code == 200
+    assert stored.json()["draft"] == initial["draft"]
+
+
+def test_create_only_precondition_cannot_leak_other_accounts_data(client):
+    with TestClient(app) as alice, TestClient(app) as bob:
+        assert register(alice).status_code == 201
+        assert register(bob, "bob@example.com").status_code == 201
+        identifier = str(uuid4())
+        payload = {"draft": {"topic": "Alice secret", "slides": []}}
+        assert alice.put(f"/api/v1/projects/{identifier}",
+                         headers={**csrf(alice), "If-None-Match": "*"},
+                         json=payload).status_code == 200
+        result = bob.put(f"/api/v1/projects/{identifier}",
+                         headers={**csrf(bob), "If-None-Match": "*"},
+                         json=payload)
+        assert result.status_code == 404
+        assert bob.get(f"/api/v1/projects/{identifier}").status_code == 404

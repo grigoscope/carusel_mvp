@@ -4,6 +4,13 @@ import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
+import { AccountDialog } from "./AccountDialog";
+import {
+  accountFeatureAvailable, currentAccount, logoutAccount,
+  listCloudProjects, getCloudProject, storeCloudProject,
+  type Account
+} from "./accountApi";
+import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
@@ -35,12 +42,24 @@ export default function App() {
     draft, setDraft, resetDraft, undo, redo, beginGesture, endGesture,
     canUndo, canRedo
   } = useDraftHistory(emptyDraft());
+  // Keep the latest editor state visible to async cloud transfers. If the
+  // user changes any local draft while a download is in flight, we abort
+  // instead of restoring a stale snapshot over their work.
+  const currentProjectsRef = useRef(projects);
+  currentProjectsRef.current = projects;
+  const currentDraftRef = useRef(draft);
+  currentDraftRef.current = draft;
+  const currentProjectIdRef = useRef(projectId);
+  currentProjectIdRef.current = projectId;
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
+  const [accountsAvailable, setAccountsAvailable] = useState(false);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
@@ -89,6 +108,24 @@ export default function App() {
     height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
+  // Account APIs are opt-in. Keep the local editor unchanged until the server
+  // explicitly advertises a configured account service.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const available = await accountFeatureAvailable();
+      if (cancelled || !available) return;
+      setAccountsAvailable(true);
+      try {
+        const current = await currentAccount();
+        if (!cancelled) setAccount(current);
+      } catch {
+        // Local projects remain usable when the account backend is offline.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
     if (!projectId) return;
@@ -129,6 +166,54 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [projectId, premiumOpen, canUndo, canRedo, undo, redo]);
+
+  /** Never remove or overwrite a browser project as a side effect of signing in. */
+  function localProjectsSnapshot(): LocalProject[] {
+    return projects.map(project => project.id === projectId
+      ? { ...project, draft } : project);
+  }
+
+  async function backupToAccount(): Promise<string> {
+    if (!account) throw new Error("Сначала войди в аккаунт.");
+    const existing = await listCloudProjects();
+    const result = await backupNewProjects(localProjectsSnapshot(), existing,
+      (id, projectDraft) => storeCloudProject(id, projectDraft));
+    return result.copied
+      ? "В облако добавлено " + result.copied + " проектов. " +
+        (result.skipped ? "Пропущено: " + result.skipped + " (уже есть или достигнут лимит)." : "Локальные копии сохранены.")
+      : "Новых копий нет. Проекты с одинаковыми ID не перезаписываются.";
+  }
+
+  async function importFromAccount(): Promise<string> {
+    if (!account) throw new Error("Сначала войди в аккаунт.");
+    const snapshotProjects = currentProjectsRef.current;
+    const snapshotDraft = currentDraftRef.current;
+    const snapshotProjectId = currentProjectIdRef.current;
+    const snapshot = localProjectsSnapshot();
+    const remote = await listCloudProjects();
+    const result = await collectMissingCloudProjects(snapshot, remote, getCloudProject);
+    if (snapshotProjects !== currentProjectsRef.current ||
+        snapshotDraft !== currentDraftRef.current ||
+        snapshotProjectId !== currentProjectIdRef.current) {
+      throw new Error("За время загрузки проекты изменились. Ничего не перезаписано — повтори перенос.");
+    }
+    if (result.incoming.length === 0) {
+      return "Новых проектов нет. Совпадающие проекты не перезаписываются.";
+    }
+    const merged = [...snapshot, ...result.incoming];
+    if (!persistProjects(merged)) {
+      throw new Error("Недостаточно места в браузере. Существующие проекты не изменены.");
+    }
+    setProjects(merged);
+    return "На устройство добавлено " + result.copied + " проектов. " +
+      (result.skipped ? "Пропущено: " + result.skipped + "." : "") +
+      " Все старые проекты сохранены.";
+  }
+
+  async function signOutOfAccount(): Promise<void> {
+    await logoutAccount();
+    setAccount(null);
+  }
 
   function createNewProject(): void {
     if (projects.length >= 40) {
@@ -800,6 +885,16 @@ export default function App() {
   return (
     <div className="app">
       <PremiumDialog open={premiumOpen} onClose={() => setPremiumOpen(false)} />
+      {accountsAvailable && <AccountDialog
+        open={accountDialogOpen}
+        onClose={() => setAccountDialogOpen(false)}
+        account={account}
+        onAuthenticated={setAccount}
+        onSignedOut={signOutOfAccount}
+        onBackup={backupToAccount}
+        onImport={importFromAccount}
+        localCount={projects.length}
+      />}
       {(storageWarning || error || notice) && (
         <div className={"app-toast " + (storageWarning || error ? "toast-error" : "toast-success")}
           role={storageWarning || error ? "alert" : "status"} aria-live={storageWarning || error ? "assertive" : "polite"}>
@@ -822,6 +917,12 @@ export default function App() {
         </button>
         <div className="header-right">
           <span className="version"><span className="status-dot" /> Проекты на этом устройстве</span>
+          {accountsAvailable && <button type="button" className="account-header-trigger"
+            onClick={() => setAccountDialogOpen(true)}
+            aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
+            <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : "◯"}</span>
+            <span>{account ? "Мой аккаунт" : "Войти"}</span>
+          </button>}
           {!!projectId && step === 2 && slides.length ? (
             <details className="export-menu" ref={exportMenuRef}>
               <summary className="btn btn-primary export-trigger" aria-label="Варианты экспорта">
@@ -909,7 +1010,9 @@ export default function App() {
               <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать →</button>
             </div>
           )}
-          <p className="projects-footnote">Без аккаунта пока что: проекты хранятся только в этом браузере. Регистрацию и синхронизацию добавим отдельно.</p>
+          <p className="projects-footnote">{accountsAvailable
+            ? "Проекты хранятся в этом браузере. Через аккаунт можно вручную перенести копии в облако или с другого устройства."
+            : "Проекты хранятся только в этом браузере. Аккаунты пока готовятся и не влияют на работу редактора."}</p>
         </main>
       ) : (
         <>

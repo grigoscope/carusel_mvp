@@ -261,6 +261,85 @@ export default function App() {
     }));
   }
 
+  function textField(key: TextBlockKey): HTMLTextAreaElement | null {
+    return key === "title" ? titleRef.current : key === "body" ? bodyRef.current : eyebrowRef.current;
+  }
+
+  function rememberTextSelection(key: TextBlockKey): void {
+    const field = textField(key);
+    if (!field) return;
+    selectedTextRange.current = {key, start: field.selectionStart, end: field.selectionEnd};
+    setTextSelected(key);
+    setArtworkSelected(false);
+  }
+
+  function formatSelectedMarkdown(marker: string): void {
+    if (!selected) return;
+    const range = selectedTextRange.current;
+    if (!range || range.start === range.end) {
+      setNotice("Выдели фрагмент текста в поле справа, затем нажми кнопку форматирования.");
+      return;
+    }
+    const field = textField(range.key);
+    const source = selected[range.key];
+    const inside = source.slice(range.start,range.end);
+    const updated = source.slice(0,range.start) + marker + inside + marker + source.slice(range.end);
+    const max = range.key === "title" ? 250 : range.key === "body" ? 1100 : 100;
+    if (updated.length > max) {
+      setNotice("Для этого поля достигнут лимит символов.");
+      return;
+    }
+    updateSelected(range.key,updated);
+    selectedTextRange.current = {
+      key:range.key,start:range.start+marker.length,end:range.end+marker.length
+    };
+    window.requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(range.start+marker.length,range.end+marker.length);
+    });
+  }
+
+  function handleTextKey(event: React.KeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      const marker = event.key.toLowerCase() === "b" ? "**"
+        : event.key.toLowerCase() === "i" ? "*" : null;
+      if (marker) {
+        event.preventDefault();
+        rememberTextSelection(key);
+        formatSelectedMarkdown(marker);
+      }
+    }
+  }
+
+  function placementForRect(rect: TextBlockRect): TextBlockPlacement {
+    return clampTextPlacement({
+      x:rect.x/dimensions.width, y:rect.baseline/dimensions.height,
+      width:rect.width/dimensions.width, fontScale:rect.fontScale
+    });
+  }
+
+  function changeTextPlacement(key: TextBlockKey, placement: TextBlockPlacement, slideId: string): void {
+    const safe = clampTextPlacement(placement);
+    setDraft(old => ({...old,slides:old.slides.map(slide =>
+      slide.id === slideId ? {...slide,textBlocks:{...slide.textBlocks,[key]:safe}} : slide)}));
+  }
+
+  function changeTextFont(key: TextBlockKey, delta: number): void {
+    if (!selected || !textLayout) return;
+    const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
+    changeTextPlacement(key,{...current,fontScale:Math.max(.55,Math.min(1.7,current.fontScale+delta))},selected.id);
+  }
+
+  function resetTextPosition(key: TextBlockKey): void {
+    if (!selected) return;
+    setDraft(old => ({...old,slides:old.slides.map(slide => {
+      if (slide.id !== selected.id) return slide;
+      const next={...slide.textBlocks};
+      delete next[key];
+      return {...slide,textBlocks:next};
+    })}));
+  }
+
   async function insertImage(file: File, targetId: string): Promise<void> {
     if (imageBusy || busy || exportBusy) return;
     setImageBusy(true);

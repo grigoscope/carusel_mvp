@@ -1,0 +1,146 @@
+"""Opt-in account endpoints; the existing anonymous generator stays unchanged."""
+import uuid
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .accounts_schema import Credentials, AccountView, ProjectDetail, ProjectPayload, ProjectView
+from .auth_service import (
+    CSRF_COOKIE, SESSION_COOKIE, SESSION_TTL, enforce_mutation_security,
+    new_session, normalized_email, password_hash, password_valid,
+    require_session,
+)
+from .database import Account, StoredProject, get_db, utc_timestamp
+
+router = APIRouter(prefix="/api/v1", tags=["accounts"])
+
+def _account_view(account: Account) -> AccountView:
+    return AccountView(id=account.id, email=account.email, plan=account.plan)
+
+def _project_view(project: StoredProject) -> ProjectView:
+    return ProjectView(id=project.id, topic=project.topic,
+                       created_at=project.created_at, updated_at=project.updated_at)
+
+def _project_detail(project: StoredProject) -> ProjectDetail:
+    return ProjectDetail(**_project_view(project).model_dump(), draft=project.draft)
+
+def _set_session_cookies(response: Response, raw: str, csrf: str) -> None:
+    import os
+    secure = os.getenv("CARUSEL_ENV") == "production"
+    response.set_cookie(SESSION_COOKIE, raw, max_age=SESSION_TTL, path="/api/v1",
+                        httponly=True, secure=secure, samesite="lax")
+    response.set_cookie(CSRF_COOKIE, csrf, max_age=SESSION_TTL, path="/",
+                        httponly=False, secure=secure, samesite="lax")
+
+@router.post("/auth/register", response_model=AccountView, status_code=201)
+def register(data: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+    enforce_mutation_security(request)
+    try:
+        email = normalized_email(data.email)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Проверьте email") from None
+    if db.scalar(select(Account.id).where(Account.email == email)):
+        raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован")
+    account = Account(id=str(uuid.uuid4()), email=email, password_hash=password_hash(data.password))
+    db.add(account)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован") from None
+    raw, csrf = new_session(db, account)
+    _set_session_cookies(response, raw, csrf)
+    return _account_view(account)
+
+@router.post("/auth/login", response_model=AccountView)
+def login(data: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+    enforce_mutation_security(request)
+    try:
+        email = normalized_email(data.email)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Неверный email или пароль") from None
+    account = db.scalar(select(Account).where(Account.email == email))
+    if account is None or not password_valid(data.password, account.password_hash):
+        raise HTTPException(status_code=401, detail="Неверный email или пароль")
+    raw, csrf = new_session(db, account)
+    _set_session_cookies(response, raw, csrf)
+    return _account_view(account)
+
+@router.get("/auth/me", response_model=AccountView)
+def me(request: Request, db: Session = Depends(get_db)):
+    account, _ = require_session(request, db)
+    return _account_view(account)
+
+@router.post("/auth/logout", status_code=204)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    _, session = require_session(request, db)
+    enforce_mutation_security(request, session)
+    db.delete(session)
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/api/v1")
+    response.delete_cookie(CSRF_COOKIE, path="/")
+
+def _parse_project_id(identifier: str) -> str:
+    try:
+        parsed = uuid.UUID(identifier)
+        if str(parsed) != identifier:
+            raise ValueError
+        return str(parsed)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Некорректный идентификатор проекта") from None
+
+def _owned_project(db: Session, identifier: str, account_id: str) -> StoredProject:
+    identifier = _parse_project_id(identifier)
+    project = db.get(StoredProject, identifier)
+    if project is None or project.account_id != account_id:
+        raise HTTPException(status_code=404, detail="Проект не найден")
+    return project
+
+@router.get("/projects", response_model=list[ProjectView])
+def list_projects(request: Request, db: Session = Depends(get_db)):
+    account, _ = require_session(request, db)
+    rows = db.scalars(select(StoredProject).where(StoredProject.account_id == account.id)
+                      .order_by(StoredProject.updated_at.desc()).limit(40)).all()
+    return [_project_view(row) for row in rows]
+
+@router.get("/projects/{project_id}", response_model=ProjectDetail)
+def get_project(project_id: str, request: Request, db: Session = Depends(get_db)):
+    account, _ = require_session(request, db)
+    return _project_detail(_owned_project(db, project_id, account.id))
+
+@router.put("/projects/{project_id}", response_model=ProjectDetail)
+def save_project(project_id: str, data: ProjectPayload, request: Request,
+                 db: Session = Depends(get_db)):
+    account, session = require_session(request, db)
+    enforce_mutation_security(request, session)
+    identifier = _parse_project_id(project_id)
+    project = db.get(StoredProject, identifier)
+    if project is not None and project.account_id != account.id:
+        raise HTTPException(status_code=404, detail="Проект не найден")
+    now = utc_timestamp()
+    topic = data.draft.get("topic", "")
+    if not isinstance(topic, str):
+        raise HTTPException(status_code=422, detail="Некорректная тема проекта")
+    if project is None:
+        count = db.scalar(select(func.count()).select_from(StoredProject)
+                          .where(StoredProject.account_id == account.id))
+        if count >= 40:
+            raise HTTPException(status_code=409, detail="Лимит — 40 проектов на аккаунт")
+        project = StoredProject(id=identifier, account_id=account.id, topic=topic[:180],
+                                draft=data.draft, created_at=now, updated_at=now)
+        db.add(project)
+    else:
+        project.topic = topic[:180]
+        project.draft = data.draft
+        project.updated_at = now
+    db.commit()
+    return _project_detail(project)
+
+@router.delete("/projects/{project_id}", status_code=204)
+def remove_project(project_id: str, request: Request, db: Session = Depends(get_db)):
+    account, session = require_session(request, db)
+    enforce_mutation_security(request, session)
+    project = _owned_project(db, project_id, account.id)
+    db.delete(project)
+    db.commit()

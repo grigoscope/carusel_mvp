@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .generator import generate_carousel
 from .models import GenerateRequest, GenerateResponse
+from .accounts_api import router as accounts_router
 
 IS_PRODUCTION = os.getenv("CARUSEL_ENV") == "production"
 
@@ -45,6 +46,8 @@ def health() -> dict[str, str]:
 def generate(payload: GenerateRequest) -> GenerateResponse:
     return generate_carousel(payload)
 
+
+app.include_router(accounts_router)
 
 # In production, serve the already-built React SPA from this same service.
 # API routes must be registered before this catch-all static mount.

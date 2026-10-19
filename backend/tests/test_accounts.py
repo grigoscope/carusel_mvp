@@ -285,3 +285,41 @@ def test_failed_smtp_does_not_create_unverified_account(client, monkeypatch):
             Account.email == "smtp-unavailable@example.test")) is None
     finally:
         db_gen.close()
+
+
+def test_resending_verification_invalidates_previous_link(client):
+    created = client.post("/api/v1/auth/register",json={
+        "email":"confirm-again@example.test","password":PASSWORD
+    })
+    assert created.status_code == 202
+    first = MAILBOX[-1][2]
+    resent = client.post("/api/v1/auth/resend-verification",json={
+        "email":"confirm-again@example.test"
+    })
+    assert resent.status_code == 202
+    newer = MAILBOX[-1][2]
+    assert newer != first
+    assert client.post("/api/v1/auth/verify-email",json={"token":first}).status_code == 400
+    assert client.post("/api/v1/auth/verify-email",json={"token":newer}).status_code == 200
+
+
+def test_expired_or_wrong_purpose_tokens_are_rejected(client):
+    register(client)
+    result = client.post("/api/v1/auth/request-password-reset",json={
+        "email":"alice@example.com"
+    })
+    assert result.status_code == 202
+    raw = MAILBOX[-1][2]
+    assert client.post("/api/v1/auth/verify-email",json={"token":raw}).status_code == 400
+    from app.database import AccountActionToken
+    gen = app.dependency_overrides[get_db]()
+    session = next(gen)
+    try:
+        token = session.scalar(select(AccountActionToken))
+        token.expires_at = utc_timestamp() - 1
+        session.commit()
+    finally:
+        gen.close()
+    assert client.post("/api/v1/auth/reset-password",json={
+        "token":raw,"password":"New-Password-2026-ok"
+    }).status_code == 400

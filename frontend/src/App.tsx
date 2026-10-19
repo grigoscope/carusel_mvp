@@ -116,6 +116,10 @@ export default function App() {
       const available = await accountFeatureAvailable();
       if (cancelled || !available) return;
       setAccountsAvailable(true);
+      if (window.location.hash.startsWith("#verify-email=") ||
+          window.location.hash.startsWith("#reset-password=")) {
+        setAccountDialogOpen(true);
+      }
       try {
         const current = await currentAccount();
         if (!cancelled) setAccount(current);

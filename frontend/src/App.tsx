@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { generateCarousel } from "./api";
-import { canvasDimensions, drawSlide, illustrationBounds, themes } from "./canvas";
+import { canvasDimensions, drawSlide, illustrationBounds, initialImagePlacement, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
@@ -249,16 +249,20 @@ export default function App() {
       if (otherImagesSize + image.length > 3_600_000) {
         throw new Error("В черновике слишком много изображений. Удали часть перед загрузкой нового.");
       }
+      const placement = initialImagePlacement(dimensions.width, dimensions.height);
+      // Wait for the decoded dimensions before the selection frame appears,
+      // otherwise tall screenshots briefly get a misleading square frame.
+      const decoded = await loadSlideImage(image);
+      loadedArtworkRef.current = decoded;
+      setArtworkMetrics({ src: image, width: decoded.naturalWidth, height: decoded.naturalHeight });
       setDraft(old => ({
         ...old,
         slides: old.slides.map(slide => slide.id === targetId ? {
-          ...slide, image, imageMode: "illustration",
-          imageX: slide.imageX ?? .62, imageY: slide.imageY ?? .52,
-          imageScale: slide.imageScale ?? .29
+          ...slide, image, imageMode: "illustration", ...placement
         } : slide)
       }));
       setArtworkSelected(true);
-        setNotice("Фотография добавлена.");
+      setNotice("Фотография добавлена.");
     } catch {
       setError("Не удалось добавить фотографию.");
     } finally {
@@ -357,7 +361,7 @@ export default function App() {
     resizingRef.current = {
       pointerId: event.pointerId, corner,
       startX: event.clientX, startY: event.clientY,
-      startScale: selected.imageScale ?? .29, x: picture.x, y: picture.y,
+      startScale: selected.imageScale ?? .34, x: picture.x, y: picture.y,
       width: picture.width, height: picture.height
     };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -375,12 +379,16 @@ export default function App() {
     const bottom = drag.corner.includes("bottom");
     const horizontalChange = dx * (right ? 1 : -1);
     const verticalChange = dy * (bottom ? 1 : -1);
-    const change = (horizontalChange / dimensions.width +
-      verticalChange / dimensions.height) / 2;
-    const scale = Math.max(.16, Math.min(.75, drag.startScale + change));
-    const nextWidth = dimensions.width * scale;
-    const nextHeight = Math.max(55, Math.min(dimensions.height * .38,
-      drag.height * (scale / drag.startScale)));
+    const aspect = drag.height / Math.max(1, drag.width);
+    const maxWidth = Math.min(dimensions.width * .86, dimensions.height * .58 / aspect);
+    const deltaWidth = (horizontalChange + verticalChange / aspect) / 2;
+    const scale = Math.max(.16, Math.min(.75, drag.startScale + deltaWidth / maxWidth * .75));
+    const nextBounds = illustrationBounds(
+      { ...selected, imageScale: scale, imageX: 0, imageY: 0 },
+      dimensions.width, dimensions.height, loadedArtworkRef.current ?? undefined
+    );
+    const nextWidth = nextBounds.width;
+    const nextHeight = nextBounds.height;
     const oppositeX = right ? drag.x : drag.x + drag.width;
     const oppositeY = bottom ? drag.y : drag.y + drag.height;
     const x = Math.max(0, Math.min(dimensions.width - nextWidth,

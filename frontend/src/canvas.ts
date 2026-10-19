@@ -36,18 +36,30 @@ export function canvasDimensions(platform: Platform, ratioWidth = 4, ratioHeight
   return formatDimensions(platform, ratioWidth, ratioHeight);
 }
 
-/** Shared picture bounds for the Canvas renderer and pointer drag hit-testing. */
+/** Put newly pasted media in a predictable lower-right area of the slide. */
+export function initialImagePlacement(width: number, height: number) {
+  return { imageX: .56, imageY: height < width ? .36 : .50, imageScale: .34 };
+}
+
+/** Identical image geometry for preview, export, hit testing and resize handles.
+ * Preserve the complete source aspect ratio. Never crop a pasted screenshot.
+ */
 export function illustrationBounds(
-  slide: Slide, width: number, height: number, picture?: Pick<HTMLImageElement, "naturalWidth" | "naturalHeight">
+  slide: Slide, width: number, height: number,
+  picture?: Pick<HTMLImageElement, "naturalWidth" | "naturalHeight">
 ) {
   const scale = typeof slide.imageScale === "number" && Number.isFinite(slide.imageScale)
-    ? Math.max(.16, Math.min(.75, slide.imageScale)) : .29;
-  const w = width * scale;
-  const aspect = picture?.naturalWidth && picture.naturalHeight
-    ? picture.naturalHeight / picture.naturalWidth : 1;
-  const h = Math.max(55, Math.min(height * .38, w * aspect));
-  const x = Math.max(0, Math.min(width - w, (slide.imageX ?? .65) * width));
-  const y = Math.max(0, Math.min(height - h, (slide.imageY ?? .52) * height));
+    ? Math.max(.16, Math.min(.75, slide.imageScale)) : .34;
+  const rawWidth = picture?.naturalWidth && picture.naturalWidth > 0 ? picture.naturalWidth : 1;
+  const rawHeight = picture?.naturalHeight && picture.naturalHeight > 0 ? picture.naturalHeight : 1;
+  const aspect = rawHeight / rawWidth;
+  const maxWidth = Math.min(width * .86, height * .58 / aspect);
+  const w = maxWidth * (scale / .75);
+  const h = w * aspect;
+  const coordinateX = (slide.imageX ?? .56) * width;
+  const coordinateY = (slide.imageY ?? .50) * height;
+  const x = Math.max(0, Math.min(width - w, Number.isFinite(coordinateX) ? coordinateX : 0));
+  const y = Math.max(0, Math.min(height - h, Number.isFinite(coordinateY) ? coordinateY : 0));
   return { x, y, width: w, height: h };
 }
 
@@ -216,19 +228,15 @@ export function drawSlide(
     (height - (compact ? 178 : 210) - bodyTop) / bodyLineHeight
   ));
   const hasInsetImage = !!illustration && slide.imageMode !== "background";
-  const bodyWidth = hasInsetImage ? Math.max(160, usable - 340) : usable;
+  const bounds = hasInsetImage && illustration ? illustrationBounds(slide, width, height, illustration) : null;
+  // Keep body text in the left column only while the media occupies the right.
+  const bodyWidth = bounds && bounds.x > width * .48 && bounds.y < height * .76
+    ? Math.max(160, Math.min(usable, bounds.x - pad - 26)) : usable;
   drawText(ctx, slide.body, pad, bodyTop, bodyWidth, bodySize, bodyLineHeight, availableLines, 400);
-  if (hasInsetImage && illustration) {
-    const bounds = illustrationBounds(slide, width, height, illustration);
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(bounds.x, bounds.y, bounds.width, bounds.height, 24);
-    ctx.clip();
-    drawCoverImage(ctx, illustration, bounds.x, bounds.y, bounds.width, bounds.height);
-    ctx.restore();
-    ctx.strokeStyle = p.accent;
-    ctx.lineWidth = 5;
-    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
+  if (bounds && illustration) {
+    // PNG/WEBP transparency stays visible. Do not 'cover' crop screenshots,
+    // add decorative frames, or stretch charts to fit an arbitrary rectangle.
+    ctx.drawImage(illustration, bounds.x, bounds.y, bounds.width, bounds.height);
   }
 
   ctx.strokeStyle = p.muted;

@@ -1,5 +1,6 @@
 import type { Slide, TextBlockKey, TextBlockPlacement } from "./types";
 import { measureRichLines, type RichMeasureContext } from "./richText.js";
+import { clampTextFontScale } from "./editorSizing.js";
 
 export interface TextBlockRect {
   key: TextBlockKey;
@@ -23,7 +24,7 @@ export function clampTextPlacement(value: TextBlockPlacement): TextBlockPlacemen
     x: constrain(Number.isFinite(value.x) ? value.x : .08,0,.95),
     y: constrain(Number.isFinite(value.y) ? value.y : .3,.03,.94),
     width: constrain(Number.isFinite(value.width) ? value.width : .65,.16,.92),
-    fontScale: constrain(Number.isFinite(value.fontScale) ? value.fontScale : 1,.55,1.70)
+    fontScale: clampTextFontScale(value.fontScale)
   };
 }
 
@@ -70,17 +71,20 @@ export function computeSlideTextLayout(
     const blockWidth=constrain(requestedWidth,Math.min(110,width-x),Math.max(110,width-x));
     const baseline=constrain(normalized?normalized.y*height:baseY,base.baseSize*.7,height-54);
     let font=base.baseSize*fontScale;
-    if (key==="title") {
-      while (font>(compact?30:38)*fontScale
+    // Automatic title fitting is only for untouched legacy slides.
+    // Once the user has moved or resized a text block, their chosen font size
+    // is authoritative, even when the title wraps to more lines.
+    if (key==="title" && !normalized) {
+      while (font>(compact?30:38)
         && measuredLineCount(ctx,original,blockWidth,font,base.weight,100)>base.maxLines) {
         font-=4;
       }
     }
     const lineHeight=font*base.mult;
-    const limit=key==="body"
-      ? Math.max(1,Math.floor((height-(compact?178:210)-baseline)/lineHeight))
-      :base.maxLines;
-    const lines=measuredLineCount(ctx,original,blockWidth,font,base.weight,limit);
+    // Never truncate authored text or insert an ellipsis. Extra lines remain
+    // in the actual block; the user can reposition or resize it.
+    const limit = Math.max(1, measuredLineCount(ctx, original, blockWidth, font, base.weight, 1000));
+    const lines = limit;
     return {
       key,x,baseline,top:baseline-font*.85,width:blockWidth,
       height:Math.max(font,lineHeight*lines),fontSize:font,

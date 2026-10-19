@@ -2,6 +2,7 @@ import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
 import { drawRichText } from "./richText.js";
 import { computeSlideTextLayout } from "./textLayout.js";
+import { imageSizing, clampImageScale } from "./editorSizing.js";
 
 export interface Palette {
   background: string;
@@ -50,13 +51,13 @@ export function illustrationBounds(
   slide: Slide, width: number, height: number,
   picture?: Pick<HTMLImageElement, "naturalWidth" | "naturalHeight">
 ) {
-  const scale = typeof slide.imageScale === "number" && Number.isFinite(slide.imageScale)
-    ? Math.max(.16, Math.min(.75, slide.imageScale)) : .34;
   const rawWidth = picture?.naturalWidth && picture.naturalWidth > 0 ? picture.naturalWidth : 1;
   const rawHeight = picture?.naturalHeight && picture.naturalHeight > 0 ? picture.naturalHeight : 1;
   const aspect = rawHeight / rawWidth;
-  const maxWidth = Math.min(width * .86, height * .58 / aspect);
-  const w = maxWidth * (scale / .75);
+  const sizing = imageSizing(width, height, aspect);
+  const scale = clampImageScale(slide.imageScale ?? .34, sizing.maxScale);
+  // No hidden '58% of slide height' cap after the user explicitly resizes it.
+  const w = sizing.baseWidth * (scale / .75);
   const h = w * aspect;
   const coordinateX = (slide.imageX ?? .56) * width;
   const coordinateY = (slide.imageY ?? .50) * height;

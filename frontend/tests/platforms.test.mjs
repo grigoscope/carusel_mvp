@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { outputFormats, formatDimensions, customDimensions } from "../.tmp-tests/platformFormats.js";
 import { illustrationBounds, canvasDimensions, initialImagePlacement } from "../.tmp-tests/canvas.js";
+import { imageSizing, clampImageScale } from "../.tmp-tests/editorSizing.js";
 
 test("all selectable formats map to real pixel dimensions", () => {
   assert.equal(outputFormats.length, 12);
@@ -70,4 +71,36 @@ test("handles continuously change real image bounds including for tall images", 
   const c=illustrationBounds({imageScale:.75,imageX:0,imageY:0},1080,1350,image);
   assert.ok(a.width < b.width && b.width < c.width);
   assert.ok(a.height < b.height && b.height < c.height);
+});
+
+test("large images grow smoothly beyond the historical 58% height cutoff",()=>{
+  for(const source of [
+    {naturalWidth:1200,naturalHeight:900},
+    {naturalWidth:420,naturalHeight:1800},
+    {naturalWidth:1920,naturalHeight:1080}
+  ]){
+    const width=1080,height=1350;
+    const aspect=source.naturalHeight/source.naturalWidth;
+    const sizing=imageSizing(width,height,aspect);
+    const old=illustrationBounds({imageScale:.75,imageX:0,imageY:0},width,height,source);
+    const grown=illustrationBounds({
+      imageScale:sizing.maxScale,imageX:0,imageY:0
+    },width,height,source);
+    assert.ok(sizing.maxScale>.75);
+    assert.ok(grown.width>old.width && grown.height>old.height);
+    assert.ok(grown.width<=width*.96+1e-6 && grown.height<=height*.96+1e-6);
+    assert.ok(Math.abs(grown.width/grown.height-source.naturalWidth/source.naturalHeight)<1e-10);
+    assert.equal(clampImageScale(99,sizing.maxScale),sizing.maxScale);
+  }
+});
+
+test("changing photo size never suddenly reduces the reported geometry",()=>{
+  const image={naturalWidth:320,naturalHeight:2000},w=1080,h=1350;
+  const sizing=imageSizing(w,h,image.naturalHeight/image.naturalWidth);
+  const samples=[.34,.45,.70,.75,.85,1.0,sizing.maxScale];
+  const heights=samples.map(scale=>illustrationBounds({
+    imageScale:scale,imageX:.2,imageY:.2
+  },w,h,image).height);
+  assert.ok(heights.every((value,i)=>i===0 || value>=heights[i-1]));
+  assert.ok(heights.at(-1)>heights[3]);
 });

@@ -139,11 +139,8 @@ export function drawRichText(
       }
       left+=spanWidth;
     }
-    if (index===drawn.length-1 && all.length>drawn.length) {
-      ctx.font=fontForSpan(fontSize,weight,{text:"…",...emptyStyle});
-      const ellipsis=ctx.measureText("…").width;
-      ctx.fillText("…",Math.min(left,x+width-ellipsis),baseline+index*lineHeight);
-    }
+    // Never manufacture an ellipsis: show only the user's actual text.
+    // The sizing/layout layer is responsible for any explicit bounds.
   });
   return {endY:baseline+drawn.length*lineHeight,lines:drawn.length};
 }

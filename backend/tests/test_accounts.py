@@ -217,3 +217,71 @@ def test_create_only_precondition_cannot_leak_other_accounts_data(client):
                          json=payload)
         assert result.status_code == 404
         assert bob.get(f"/api/v1/projects/{identifier}").status_code == 404
+
+
+def test_email_verification_must_precede_login(client):
+    response = client.post("/api/v1/auth/register", json={
+        "email":"pending@example.test", "password":PASSWORD
+    })
+    assert response.status_code == 202
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert client.post("/api/v1/auth/login", json={
+        "email":"pending@example.test", "password":PASSWORD
+    }).status_code == 403
+    raw = MAILBOX[-1][2]
+    assert client.post("/api/v1/auth/verify-email", json={"token":raw}).status_code == 200
+    assert client.post("/api/v1/auth/verify-email", json={"token":raw}).status_code == 400
+
+
+def test_password_recovery_is_one_use_and_revokes_sessions(client):
+    register(client)
+    not_found = client.post("/api/v1/auth/request-password-reset",
+                            json={"email":"absent@example.test"})
+    found = client.post("/api/v1/auth/request-password-reset",
+                        json={"email":"alice@example.com"})
+    assert found.status_code == not_found.status_code == 202
+    assert found.json() == not_found.json()
+    raw = MAILBOX[-1][2]
+    assert MAILBOX[-1][1] == "reset"
+    changed = client.post("/api/v1/auth/reset-password",
+                          json={"token":raw,"password":"New-Password-2026-ok"})
+    assert changed.status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert client.post("/api/v1/auth/reset-password",
+                       json={"token":raw,"password":"New-Password-2026-ok"}).status_code == 400
+    assert client.post("/api/v1/auth/login", json={
+        "email":"alice@example.com","password":"New-Password-2026-ok"
+    }).status_code == 200
+
+
+def test_login_attempt_limit_is_durable(client):
+    register(client)
+    for _ in range(10):
+        wrong = client.post("/api/v1/auth/login", json={
+            "email":"alice@example.com","password":"Another-wrong-password"
+        })
+        assert wrong.status_code == 401
+    response = client.post("/api/v1/auth/login",json={
+        "email":"alice@example.com","password":PASSWORD
+    })
+    assert response.status_code == 429
+    assert response.headers.get("retry-after")
+
+
+def test_failed_smtp_does_not_create_unverified_account(client, monkeypatch):
+    from fastapi import HTTPException
+    def fail_delivery(*args):
+        raise HTTPException(status_code=503, detail="Mail unavailable")
+    monkeypatch.setattr(security, "send_account_email", fail_delivery)
+    response = client.post("/api/v1/auth/register",json={
+        "email":"smtp-unavailable@example.test","password":PASSWORD
+    })
+    assert response.status_code == 503
+    db_gen = app.dependency_overrides[get_db]()
+    session = next(db_gen)
+    try:
+        from app.database import Account
+        assert session.scalar(select(Account).where(
+            Account.email == "smtp-unavailable@example.test")) is None
+    finally:
+        db_gen.close()

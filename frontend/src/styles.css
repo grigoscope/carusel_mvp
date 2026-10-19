@@ -400,23 +400,10 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   background: rgba(255, 250, 244, .98);
   backdrop-filter: blur(14px);
 }
-.idea-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 5px; margin-bottom: 19px; border-radius: 14px; background: #efe3d6; }
-.idea-tabs button { padding: 11px 8px; background: transparent; color: #8c6f5e; border: 0; border-radius: 10px; font-size: 12px; font-weight: 750; cursor: pointer; transition: color .25s ease, background .25s ease, box-shadow .25s ease; }
-.idea-tabs button.active { color: #573a2d; background: #fffaf3; box-shadow: 0 3px 10px #5b392b17; }
-.idea-tabs button:not(.active):hover { color: #51382f; background: #ffffff80; }
-.custom-ratio { padding: 12px 15px 16px; background: #f6ede2; border: 1px solid #e2d3c3; border-radius: 12px; margin-top: 14px; }
-.custom-ratio label { margin: 0 0 9px; }
 .ratio-inputs { display: flex; gap: 12px; align-items: center; justify-content: center; }
 .ratio-inputs input { width: min(115px, 43%); text-align: center; }
 .ratio-inputs strong { color: #856657; font-size: 19px; }
 .dimension-hint { margin: 10px 0 0; color: #846c5d; font-size: 12px; }
-.closing-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 19px; }
-.closing-presets button { padding: 10px 13px; border: 1px solid #decdbb; border-radius: 12px; background: #fffaf3; color: #745346; font-size: 12px; font-weight: 700; cursor: pointer; transition: border-color .25s, background .25s, transform .25s; }
-.closing-presets button:hover { background: #f0dfce; border-color: #b68b6c; transform: translateY(-2px); }
-.closing-preview { display: flex; flex-direction: column; justify-content: center; gap: 15px; padding: 28px 34px; min-height: 220px; margin-top: 19px; background: #e9d0b2; border-radius: 17px; color: #51362b; box-shadow: 0 10px 23px #5e412317; }
-.closing-preview > span { font-size: 10px; font-weight: 850; letter-spacing: 1.8px; opacity: .7; }
-.closing-preview > strong { font-family: Georgia, serif; font-size: clamp(21px, 3vw, 31px); font-weight: 600; line-height: 1.13; overflow-wrap: anywhere; }
-.closing-preview p { font-size: 13px; color: #735446; line-height: 1.55; margin: 0; }
 .paste-picture { margin-top: 12px; background: #eae0d5; border-color: #dfc8b3; }
 .picture-draggable { cursor: grab; touch-action: none; user-select: none; }
 .picture-draggable:active { cursor: grabbing; }
@@ -810,19 +797,6 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 /* Card-first creation. The card list is one editorial sequence, not stacked forms. */
 .wizard-workspace.phase-0 .wizard-form:has(.composer-stack) {
   width: min(880px, 100%);
-}
-.composer-mode {
-  display: flex; gap: 4px; padding: 4px; border-radius: 12px;
-  background: #f0e7de; margin-bottom: 16px;
-}
-.composer-mode button {
-  flex: 1; padding: 10px 12px; border: 0; border-radius: 9px;
-  background: transparent; color: #886d5a;
-  font-size: 12px; font-weight: 750; cursor: pointer;
-}
-.composer-mode button.active {
-  color: #594134; background: #fffcf8;
-  box-shadow: 0 2px 9px #513a2914;
 }
 .composer-intro {
   margin: 0 0 15px; color: #8b715f;

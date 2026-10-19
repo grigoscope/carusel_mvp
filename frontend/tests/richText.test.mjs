@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseInlineMarkdown,measureRichLines,drawRichText} from "../.tmp-tests/richText.js";
+import {computeSlideTextLayout,clampTextPlacement} from "../.tmp-tests/textLayout.js";
+
+function ctx() {
+  const drawn=[];
+  return {
+    drawn, font:"", textAlign:"left",
+    fillText(text,x,y) {drawn.push({text,x,y,font:this.font});},
+    measureText(value) {return {width:String(value).length * (this.font.includes("800")?11:9)};},
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}
+  };
+}
+
+const slide={id:"a",order:1,role:"content",eyebrow:"TIP",
+  title:"**Сильный** заголовок",body:"Больше *контента* для читателя"};
+
+test("basic Markdown bold italic strike and code render without visible delimiters",()=>{
+  const input="Обычный **жирный** и *курсив* ~~удалено~~ `код`";
+  const spans=parseInlineMarkdown(input);
+  assert.equal(spans.map(s=>s.text).join(""),"Обычный жирный и курсив удалено код");
+  assert.ok(spans.some(s=>s.bold&&s.text==="жирный"));
+  assert.ok(spans.some(s=>s.italic&&s.text==="курсив"));
+  assert.ok(spans.some(s=>s.strike&&s.text==="удалено"));
+  assert.ok(spans.some(s=>s.code&&s.text==="код"));
+});
+
+test("nested styles and literal unmatched stars survive safely",()=>{
+  const spans=parseInlineMarkdown("**bold *and italic* text** plus unmatched *");
+  assert.equal(spans.map(s=>s.text).join(""),"bold and italic text plus unmatched *");
+  assert.ok(spans.some(s=>s.bold&&s.italic&&s.text==="and italic"));
+  assert.ok(spans.some(s=>s.bold&&!s.italic&&s.text===" text"));
+});
+
+test("mixed weights wrap inside width and redraw at identical positions",()=>{
+  const draw=ctx();
+  const text="One **bold** two *italic* three four five";
+  const lines=measureRichLines(draw,text,95,22,400);
+  assert.ok(lines.length>1);
+  const result=drawRichText(draw,text,20,100,95,22,31,5,400);
+  assert.equal(result.lines,Math.min(5,lines.length));
+  assert.ok(draw.drawn.some(span=>span.font.includes("800")&&span.text==="bold"));
+  assert.ok(draw.drawn.some(span=>span.font.includes("italic")&&span.text==="italic"));
+});
+
+test("old slides retain sensible automatic geometry",()=>{
+  const layout=computeSlideTextLayout(ctx(),slide,1080,1350);
+  assert.equal(layout.title.x,94);
+  assert.equal(layout.body.fontScale,1);
+  assert.ok(layout.body.baseline>layout.title.baseline);
+  assert.ok(layout.body.width>300);
+});
+
+test("custom text positions widths and sizes are used",()=>{
+  const updated={...slide,textBlocks:{
+    title:{x:.18,y:.52,width:.50,fontScale:1.25},
+    body:{x:.33,y:.65,width:.34,fontScale:.8}
+  }};
+  const result=computeSlideTextLayout(ctx(),updated,1080,1350);
+  assert.ok(result.title.x>150);
+  assert.ok(result.title.baseline>600);
+  assert.ok(result.body.x>300);
+  assert.ok(result.body.fontSize<32);
+  assert.ok(result.body.width<400);
+});
+
+test("malicious or out-of-range text positions are clamped",()=>{
+  assert.deepEqual(clampTextPlacement({
+    x:Infinity,y:-5,width:100,fontScale:-10
+  }),{x:.08,y:.03,width:.92,fontScale:.55});
+});

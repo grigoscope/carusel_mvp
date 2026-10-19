@@ -1,0 +1,65 @@
+import { useEffect, useRef, useState } from "react";
+import { canvasDimensions, drawSlide } from "./canvas";
+import type { Platform, Slide, ThemeName } from "./types";
+
+interface Props {
+  slide: Slide;
+  index: number;
+  total: number;
+  platform: Platform;
+  ratioWidth: number;
+  ratioHeight: number;
+  theme: ThemeName;
+  handle: string;
+  onChange: (field:"title"|"body"|"eyebrow",value:string)=>void;
+  onDelete?:()=>void;
+}
+
+/** Reusable per-card edit/preview switch. Preview uses exactly the export Canvas. */
+export function IdeaSlideCard({
+  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete
+}:Props){
+  const [preview,setPreview]=useState(false);
+  const canvasRef=useRef<HTMLCanvasElement>(null);
+  const dimensions=canvasDimensions(platform,ratioWidth,ratioHeight);
+  useEffect(()=>{
+    if(preview && canvasRef.current){
+      drawSlide(canvasRef.current,slide,platform,theme,index,total,handle,undefined,dimensions);
+    }
+  },[preview,slide,platform,theme,index,total,handle,dimensions.width,dimensions.height]);
+  const label=slide.role==="cover"?"Обложка":slide.role==="closing"?"Финальный слайд":`Карточка ${index+1}`;
+  return <section className="composer-card" aria-label={label}>
+    <div className="composer-card-heading">
+      <div><small>{String(index+1).padStart(2,"0")} / {String(total).padStart(2,"0")}</small>
+        <strong>{label}</strong></div>
+      <div className="composer-card-actions">
+        {onDelete && <button type="button" className="composer-remove" onClick={onDelete}
+          aria-label={"Удалить "+label}>Удалить</button>}
+        <div className="composer-switch" role="group" aria-label={"Режим "+label}>
+          <button type="button" aria-pressed={!preview} className={!preview?"active":""}
+            onClick={()=>setPreview(false)}>Редактор</button>
+          <button type="button" aria-pressed={preview} className={preview?"active":""}
+            onClick={()=>setPreview(true)}>Превью</button>
+        </div>
+      </div>
+    </div>
+    {preview ? <div className="composer-preview">
+      <canvas ref={canvasRef} width={dimensions.width} height={dimensions.height}
+        style={{aspectRatio:`${dimensions.width} / ${dimensions.height}`}}
+        aria-label={"Предпросмотр: "+(slide.title || "Без названия")} />
+    </div> : <div className="composer-fields">
+      <label htmlFor={"eyebrow-"+slide.id}>Надпись</label>
+      <input id={"eyebrow-"+slide.id} value={slide.eyebrow}
+        maxLength={100} onChange={e=>onChange("eyebrow",e.target.value)}
+        placeholder="Надпись над заголовком"/>
+      <label htmlFor={"title-"+slide.id}>Заголовок *</label>
+      <textarea id={"title-"+slide.id} rows={2} maxLength={250}
+        value={slide.title} onChange={e=>onChange("title",e.target.value)}
+        placeholder="О чём этот слайд?"/>
+      <label htmlFor={"body-"+slide.id}>Описание</label>
+      <textarea id={"body-"+slide.id} rows={4} maxLength={1100}
+        value={slide.body} onChange={e=>onChange("body",e.target.value)}
+        placeholder="Раскрой идею несколькими предложениями"/>
+    </div>}
+  </section>;
+}

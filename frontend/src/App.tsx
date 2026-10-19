@@ -9,6 +9,8 @@ import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
 import { historyShortcut, useDraftHistory } from "./history";
+import { IdeaSlideCard } from "./IdeaSlideCard";
+import { composeSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -69,7 +71,7 @@ export default function App() {
   const textResizingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
     corner:string; startX:number; startY:number; rect:TextBlockRect} | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
-  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
+  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody, compositionMode, ideaSlides } = draft;
   const selected = slides[active];
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
   const displayRatio = dimensions.width / dimensions.height;
@@ -190,9 +192,34 @@ export default function App() {
     closeExportMenu();
   }
 
+  function updateIdeaSlide(id: string, field: "title"|"body"|"eyebrow", value: string): void {
+    setDraft(old => {
+      const ideaSlides = old.ideaSlides.map(slide => slide.id === id
+        ? {...slide, [field]:value} : slide);
+      return {...old,ideaSlides,topic:ideaSlides[0]?.title || ""};
+    }, "idea:" + id + ":" + field);
+  }
+
+  function addIdeaSlide(): void {
+    setDraft(old => ({...old,ideaSlides:insertIdeaCard(old.ideaSlides,createLocalId)}));
+  }
+
+  function deleteIdeaSlide(id: string): void {
+    setDraft(old=>({...old,ideaSlides:removeIdeaCard(old.ideaSlides,id)}));
+  }
+
+  function addEditorSlide(): void {
+    if (!selected || slides.length >= 30) return;
+    const middle = newContentSlide(createLocalId);
+    const insertAt = Math.min(active+1,slides.length-1);
+    const next = [...slides];
+    next.splice(insertAt,0,middle);
+    mutateSlides(next,insertAt);
+  }
+
   function goToDesign(): void {
     if (!canProceed(draft)) {
-      setError("Заполни тему (от 3 символов) и описание или тезисы (от 10 символов).");
+      setError(compositionMode === "cards" ? "Заполни заголовки всех карточек." : "Заполни тему и тезисы.");
       return;
     }
     setError("");
@@ -691,6 +718,14 @@ export default function App() {
     setError("");
     setNotice("");
     try {
+      if (compositionMode === "cards") {
+        const prepared = composeSlides(ideaSlides);
+        setDraft(old=>({...old,topic:prepared[0].title,slides:prepared}));
+        setActive(0);
+        setStep(2);
+        setNotice("Карточки готовы. Нажми на текст прямо на слайде для редактирования.");
+        return;
+      }
       const points = source.split(/\r?\n/).filter(line => line.trim()).length;
       const response = await generateCarousel({
         topic, source_text: source, slide_count: Math.min(12, Math.max(3, points + 2)),
@@ -895,10 +930,52 @@ export default function App() {
                 <div className="kicker">ШАГ {step + 1} ИЗ 3</div>
                 <h1>{step === 0 ? "Расскажи об идее." : "Найди свой стиль."}</h1>
                 <p>{step === 0
-                  ? "Начнём с темы и небольшого описания. Остальное настроим на следующих шагах."
+                  ? "Собери обложку, добавь карточки и заверши финальным слайдом. Превью доступно у каждого блока."
                   : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
               </div>
               {step === 0 && <div className="section">
+                <div className="composer-mode" role="group" aria-label="Способ создания карусели">
+                  <button type="button" className={compositionMode === "cards" ? "active" : ""}
+                    aria-pressed={compositionMode === "cards"}
+                    onClick={() => patch("compositionMode","cards")}>По карточкам</button>
+                  <button type="button" className={compositionMode === "outline" ? "active" : ""}
+                    aria-pressed={compositionMode === "outline"}
+                    onClick={() => patch("compositionMode","outline")}>Из тезисов</button>
+                </div>
+                {compositionMode === "cards" ? <>
+                  <p className="composer-intro">Обложка и завершение уже созданы. Добавляй промежуточные карточки по кнопке +.
+                    У каждой можно посмотреть результат до генерации.</p>
+                  <div className="composer-stack">
+                    {ideaSlides.map((slide,index) => <div key={slide.id}>
+                      {slide.role === "closing" && <button type="button"
+                        className="composer-add" onClick={addIdeaSlide}
+                        disabled={ideaSlides.length >= 30}>
+                        <span aria-hidden="true">＋</span> Добавить карточку
+                        <small>{ideaSlides.length} из 30</small>
+                      </button>}
+                      <IdeaSlideCard slide={slide} index={index} total={ideaSlides.length}
+                        platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
+                        theme={theme} handle={handle}
+                        onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
+                        onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
+                    </div>)}
+                  </div>
+                  <label htmlFor="platformCards">Площадка и формат</label>
+                  <select id="platformCards" value={platform}
+                    onChange={e => patch("platform", e.target.value as Platform)}>
+                    {outputFormats.map(format=>(
+                      <option key={format.id} value={format.id}>{format.label} · {format.ratio}</option>
+                    ))}
+                  </select>
+                  {platform === "custom" && <div className="ratio-inputs">
+                    <input aria-label="Части ширины" type="number" min={1} max={30} value={ratioWidth}
+                      onChange={e=>patch("ratioWidth",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
+                    <strong>:</strong>
+                    <input aria-label="Части высоты" type="number" min={1} max={30} value={ratioHeight}
+                      onChange={e=>patch("ratioHeight",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
+                  </div>}
+                  <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
+                </> : <>
                 <div className="idea-tabs" role="tablist" aria-label="Контент карусели">
                   <button type="button" role="tab" aria-selected={ideaTab === "content"}
                     className={ideaTab === "content" ? "active" : ""} onClick={() => setIdeaTab("content")}>Тема и описание</button>
@@ -956,6 +1033,7 @@ export default function App() {
                     <p>{closingBody || "Сохраните пост, чтобы не потерять."}</p>
                   </div>
                 </>}
+                </>}
                 <button className="btn btn-primary full wizard-next" onClick={goToDesign}
                   disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
               </div>}
@@ -984,7 +1062,8 @@ export default function App() {
               <button className="btn" onClick={() => goToStep(0)}>← Назад</button>
               <button className="btn btn-primary" onClick={() => void runGeneration()}
                 disabled={busy || imageBusy || !!exportBusy || !canProceed(draft)}>
-                {busy ? "Собираем..." : slides.length ? "Пересобрать →" : "Создать карусель →"}
+                {busy ? "Собираем..." : compositionMode === "cards" ? "Открыть редактор →"
+                  : slides.length ? "Пересобрать →" : "Создать карусель →"}
               </button>
             </div>
             {!!slides.length && <p className="help">Пересборка заменит текущие слайды и их изображения.

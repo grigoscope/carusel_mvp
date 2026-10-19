@@ -8,6 +8,7 @@ import { PremiumDialog } from "./PremiumDialog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
+import { historyShortcut, useDraftHistory } from "./history";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -36,7 +37,10 @@ export default function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
   const [ideaTab, setIdeaTab] = useState<"content" | "closing">("content");
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const {
+    draft, setDraft, resetDraft, undo, redo, beginGesture, endGesture,
+    canUndo, canRedo, undoCount, redoCount
+  } = useDraftHistory(emptyDraft());
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -115,6 +119,25 @@ export default function App() {
     };
   }, [projects]);
 
+  useEffect(() => {
+    if (!projectId || premiumOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = historyShortcut(event);
+      if (!action) return;
+      // Within this project's editor the application owns the content history,
+      // including Markdown textareas. Never undo a different browser field.
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.closest("dialog") ||
+        (target.isContentEditable && !target.closest(".workspace")))) return;
+      if (action === "undo" ? !canUndo : !canRedo) return;
+      event.preventDefault();
+      if (action === "undo") undo();
+      else redo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [projectId, premiumOpen, canUndo, canRedo, undo, redo]);
+
   function createNewProject(): void {
     if (projects.length >= 40) {
       setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
@@ -124,7 +147,7 @@ export default function App() {
       const project = createProject();
       setProjects(previous => [project, ...previous]);
       setProjectId(project.id);
-      setDraft(project.draft);
+      resetDraft(project.draft);
       setActive(0);
       setStep(0);
       setError("");
@@ -136,7 +159,7 @@ export default function App() {
   }
 
   function openProject(project: LocalProject): void {
-    setDraft(project.draft);
+    resetDraft(project.draft);
     setProjectId(project.id);
     setActive(0);
     setStep(project.draft.slides.length ? 2 : 0);
@@ -152,13 +175,14 @@ export default function App() {
     setProjects(previous => previous.filter(item => item.id !== project.id));
     if (projectId === project.id) {
       setProjectId(null);
-      setDraft(emptyDraft());
+      resetDraft(emptyDraft());
       setStep(0);
     }
   }
 
   function backToDashboard(): void {
     setProjectId(null);
+    resetDraft(emptyDraft());
     setStep(0);
     setIdeaTab("content");
     setError("");
@@ -261,14 +285,16 @@ export default function App() {
   };
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]): void {
-    setDraft(old => ({ ...old, [key]: value }));
+    const typingKey = (["topic","source","closingTitle","closingBody","handle"] as const)
+      .includes(key as "topic") ? String(key) : undefined;
+    setDraft(old => ({ ...old, [key]: value }), typingKey);
   }
 
   function updateSelected(field: "title" | "body" | "eyebrow", value: string): void {
     setDraft(old => ({
       ...old,
       slides: old.slides.map((slide, index) => index === active ? { ...slide, [field]: value } : slide)
-    }));
+    }), "slide:" + selected?.id + ":" + field);
   }
 
   function textField(key: TextBlockKey): HTMLTextAreaElement | null {
@@ -436,6 +462,7 @@ export default function App() {
           point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
         setArtworkSelected(true);
         setTextSelected(null);
+        beginGesture();
         draggingRef.current = {
           pointerId:event.pointerId,offsetX:point.x-bounds.x,offsetY:point.y-bounds.y
         };
@@ -454,6 +481,7 @@ export default function App() {
       setTextSelected(field);
       setArtworkSelected(false);
       const rect=textLayout[field];
+      beginGesture();
       textDraggingRef.current={
         pointerId:event.pointerId,slideId:selected.id,key:field,
         offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85
@@ -489,8 +517,11 @@ export default function App() {
   }
 
   function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    const wasDragging = draggingRef.current?.pointerId === event.pointerId ||
+      textDraggingRef.current?.pointerId === event.pointerId;
     if (draggingRef.current?.pointerId === event.pointerId) draggingRef.current=null;
     if (textDraggingRef.current?.pointerId === event.pointerId) textDraggingRef.current=null;
+    if (wasDragging) endGesture();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -500,6 +531,7 @@ export default function App() {
     if (!selected || !picture || imageBusy) return;
     event.stopPropagation();
     event.preventDefault();
+    beginGesture();
     resizingRef.current = {
       pointerId: event.pointerId, corner,
       startX: event.clientX, startY: event.clientY,
@@ -546,6 +578,7 @@ export default function App() {
   function endResize(event: ReactPointerEvent<HTMLButtonElement>): void {
     if (resizingRef.current?.pointerId !== event.pointerId) return;
     resizingRef.current = null;
+    endGesture();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -555,6 +588,7 @@ export default function App() {
     if (!selected || !selectedTextRect || !textSelected) return;
     event.stopPropagation();
     event.preventDefault();
+    beginGesture();
     textResizingRef.current={
       pointerId:event.pointerId,slideId:selected.id,key:textSelected,
       corner,startX:event.clientX,startY:event.clientY,rect:selectedTextRect
@@ -586,6 +620,7 @@ export default function App() {
   function endTextResize(event: ReactPointerEvent<HTMLButtonElement>): void {
     if (textResizingRef.current?.pointerId !== event.pointerId) return;
     textResizingRef.current=null;
+    endGesture();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -961,6 +996,15 @@ export default function App() {
           <div className="preview-heading">
             <div><div className="kicker">ПРЕДПРОСМОТР</div><h1>Твоя карусель<span className="heading-period">.</span></h1><p className="preview-subtitle">Редактируй, листай и сохраняй результат.</p></div>
             <div className="preview-header-controls">
+              <div className="history-controls" role="group" aria-label="История редактирования">
+                <button type="button" className="history-button" onClick={undo}
+                  disabled={!canUndo || busy || imageBusy || !!exportBusy}
+                  title="Отменить (Ctrl+Z / Cmd+Z)" aria-label="Отменить действие">↶</button>
+                <button type="button" className="history-button" onClick={redo}
+                  disabled={!canRedo || busy || imageBusy || !!exportBusy}
+                  title="Повторить (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
+                  aria-label="Повторить действие">↷</button>
+              </div>
               {selected && <button type="button" className="btn preview-paste-action"
                 disabled={imageBusy || busy || !!exportBusy}
                 onClick={() => void pasteFromClipboard()}>

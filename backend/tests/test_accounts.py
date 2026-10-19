@@ -165,7 +165,13 @@ def test_account_features_hidden_until_explicit_local_enablement(client, monkeyp
     assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
     monkeypatch.setenv("CARUSEL_ENV", "production")
     assert client.get("/api/v1/features").json() == {"accounts_enabled": False}
-    assert client.get("/api/v1/projects").status_code == 503
+    # Existing unit-test fixture injects a DB directly. Test the real guarded
+    # dependency here so an accidental production rollout fails closed.
+    override = app.dependency_overrides.pop(get_db)
+    try:
+        assert client.get("/api/v1/projects").status_code == 503
+    finally:
+        app.dependency_overrides[get_db] = override
     monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
     assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
     monkeypatch.delenv("CARUSEL_ACCOUNTS_PUBLIC_READY", raising=False)

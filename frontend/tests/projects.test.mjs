@@ -168,8 +168,8 @@ test("stored text positions and font size are sanitized",()=>{
       body:{x:Infinity,y:-8,width:-4,fontScale:0}
     }
   }]});
-  assert.deepEqual(draft.slides[0].textBlocks.title,{x:0,y:.94,width:.92,fontScale:1.7});
-  assert.deepEqual(draft.slides[0].textBlocks.body,{x:.08,y:.03,width:.16,fontScale:.55});
+  assert.deepEqual(draft.slides[0].textBlocks.title,{x:0,y:.94,width:.92,fontScale:3.5});
+  assert.deepEqual(draft.slides[0].textBlocks.body,{x:.08,y:.03,width:.16,fontScale:.4});
 });
 
 test("new project starts with cover and final; both are persisted safely",()=>{
@@ -210,4 +210,19 @@ test("untrusted planned slides are bounded and cannot import oversized images",(
   ]});
   assert.equal(draft.ideaSlides[0].image,undefined);
   assert.deepEqual(draft.ideaSlides.map(c=>c.role),["cover","closing"]);
+});
+
+test("enlarged images and text survive reload without reverting to old limits",()=>{
+  saved.clear();
+  const project=createProject();
+  project.draft.slides=[{
+    id:"resize",role:"content",order:1,eyebrow:"",title:"Title",body:"Details",
+    image:"data:image/png;base64,AAAA",imageScale:1.05,
+    imageX:.2,imageY:.2,
+    textBlocks:{title:{x:.1,y:.2,width:.7,fontScale:2.8}}
+  }];
+  assert.equal(persistProjects([project]),true);
+  const slide=readProjects()[0].draft.slides[0];
+  assert.equal(slide.imageScale,1.05);
+  assert.equal(slide.textBlocks.title.fontScale,2.8);
 });

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseInlineMarkdown,measureRichLines,drawRichText} from "../.tmp-tests/richText.js";
 import {computeSlideTextLayout,clampTextPlacement} from "../.tmp-tests/textLayout.js";
+import { clampTextFontScale } from "../.tmp-tests/editorSizing.js";
 
 function ctx() {
   const drawn=[];
@@ -68,5 +69,37 @@ test("custom text positions widths and sizes are used",()=>{
 test("malicious or out-of-range text positions are clamped",()=>{
   assert.deepEqual(clampTextPlacement({
     x:Infinity,y:-5,width:100,fontScale:-10
-  }),{x:.08,y:.03,width:.92,fontScale:.55});
+  }),{x:.08,y:.03,width:.92,fontScale:.4});
+});
+
+test("manually increased title size does not snap smaller when text wraps",()=>{
+  const long="Очень длинный заголовок, который должен остаться крупным на карточке при переносе слов";
+  const current={...slide,title:long,textBlocks:{title:{
+    x:.08,y:.3,width:.35,fontScale:2.75
+  }}};
+  const rect=computeSlideTextLayout(ctx(),current,1080,1350).title;
+  assert.equal(rect.fontScale,2.75);
+  assert.equal(rect.fontSize,70*2.75);
+  assert.ok(rect.height>rect.fontSize);
+  const narrower={...current,textBlocks:{title:{...current.textBlocks.title,width:.2}}};
+  const other=computeSlideTextLayout(ctx(),narrower,1080,1350).title;
+  assert.equal(other.fontSize,rect.fontSize,"width changes must not shrink an explicitly sized title");
+});
+
+test("user-selected large text scales stay within explicit and stable bounds",()=>{
+  assert.equal(clampTextFontScale(2.9),2.9);
+  assert.equal(clampTextFontScale(999),3.5);
+  assert.equal(clampTextFontScale(-100),.4);
+  assert.equal(clampTextPlacement({x:.1,y:.2,width:.5,fontScale:3.25}).fontScale,3.25);
+});
+
+test("Canvas text rendering never invents ellipses even when a line limit is reached",()=>{
+  const draw=ctx();
+  drawRichText(draw,"One two three four five six seven eight nine",
+    20,100,38,22,27,1,400);
+  assert.equal(draw.drawn.some(x=>x.text.includes("…")),false);
+  const many={...slide,body:"Очень длинный текст ".repeat(25),
+    textBlocks:{body:{x:.08,y:.4,width:.2,fontScale:1.5}}};
+  const rect=computeSlideTextLayout(ctx(),many,1080,1350).body;
+  assert.ok(rect.maxLines>5,"body is no longer limited by remaining vertical space");
 });

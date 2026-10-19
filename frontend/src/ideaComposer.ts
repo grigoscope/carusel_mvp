@@ -35,7 +35,9 @@ export function insertIdeaCard(
   slides: Slide[], makeId: () => string, beforeIndex = slides.length - 1
 ): Slide[] {
   if (slides.length >= 30 || slides.length < 2) return slides;
-  const at = Math.max(1, Math.min(slides.length - 1, Math.trunc(beforeIndex)));
+  const at = Number.isFinite(beforeIndex)
+    ? Math.max(1, Math.min(slides.length - 1, Math.trunc(beforeIndex)))
+    : slides.length - 1;
   return [
     ...slides.slice(0, at),
     newContentSlide(makeId),

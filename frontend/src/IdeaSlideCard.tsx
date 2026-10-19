@@ -37,7 +37,7 @@ export function IdeaSlideCard({
         <span className="composer-card-index">{String(index+1).padStart(2,"0")}</span>
         <div className="composer-card-heading-text">
           <strong>{label}</strong>
-          <small>{roleHint} · {total} слайдов</small>
+          <small>{roleHint}</small>
         </div>
       </div>
       <div className="composer-card-actions">

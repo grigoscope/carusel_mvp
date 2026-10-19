@@ -539,6 +539,46 @@ export default function App() {
     }
   }
 
+  function startTextResize(event: ReactPointerEvent<HTMLButtonElement>, corner: string): void {
+    if (!selected || !selectedTextRect || !textSelected) return;
+    event.stopPropagation();
+    event.preventDefault();
+    textResizingRef.current={
+      pointerId:event.pointerId,slideId:selected.id,key:textSelected,
+      corner,startX:event.clientX,startY:event.clientY,rect:selectedTextRect
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function resizeText(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const drag=textResizingRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    const bounds=previewRef.current?.getBoundingClientRect();
+    if (!bounds?.width || !bounds.height) return;
+    const dx=(event.clientX-drag.startX)*dimensions.width/bounds.width;
+    const dy=(event.clientY-drag.startY)*dimensions.height/bounds.height;
+    const right=drag.corner.includes("right");
+    const bottom=drag.corner.includes("bottom");
+    const width=Math.max(165,Math.min(dimensions.width*.92,
+      drag.rect.width+(right?dx:-dx)));
+    const fontScale=Math.max(.55,Math.min(1.7,
+      drag.rect.fontScale+(bottom?dy:-dy)/Math.max(160,drag.rect.height)*.24));
+    const x=right?drag.rect.x:drag.rect.x+drag.rect.width-width;
+    changeTextPlacement(drag.key,{
+      x:x/dimensions.width,y:drag.rect.baseline/dimensions.height,
+      width:width/dimensions.width,fontScale
+    },drag.slideId);
+  }
+
+  function endTextResize(event: ReactPointerEvent<HTMLButtonElement>): void {
+    if (textResizingRef.current?.pointerId !== event.pointerId) return;
+    textResizingRef.current=null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
   function clearImage(): void {
     setArtworkSelected(false);
     setDraft(old => ({

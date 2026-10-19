@@ -361,7 +361,7 @@ export default function App() {
     resizingRef.current = {
       pointerId: event.pointerId, corner,
       startX: event.clientX, startY: event.clientY,
-      startScale: selected.imageScale ?? .29, x: picture.x, y: picture.y,
+      startScale: selected.imageScale ?? .34, x: picture.x, y: picture.y,
       width: picture.width, height: picture.height
     };
     event.currentTarget.setPointerCapture(event.pointerId);

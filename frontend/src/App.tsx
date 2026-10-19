@@ -52,9 +52,8 @@ export default function App() {
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const eyebrowRef = useRef<HTMLTextAreaElement>(null);
+  const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
+  const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
   const [error, setError] = useState("");
@@ -67,7 +66,7 @@ export default function App() {
     startScale: number; x: number; y: number; width: number; height: number;
   } | null>(null);
   const textDraggingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
-    offsetX:number; offsetTop:number; textHeight:number} | null>(null);
+    offsetX:number; offsetTop:number; textHeight:number; startX:number; startY:number; moved:boolean} | null>(null);
   const textResizingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
     corner:string; startX:number; startY:number; rect:TextBlockRect} | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
@@ -240,26 +239,34 @@ export default function App() {
     let cancelled = false;
     if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
     drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
-      loadedArtworkRef.current ?? undefined, dimensions);
+      loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined);
     if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
           loadedArtworkRef.current = image;
           setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions);
+          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions, editingText ?? undefined);
         }
       }).catch(() => {
         if (!cancelled) setError("Не удалось отобразить изображение на слайде");
       });
     }
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step, dimensions.width, dimensions.height]);
+  }, [selected, platform, theme, active, slides.length, handle, step, editingText, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     setArtworkSelected(false);
     setTextSelected(null);
+    setEditingText(null);
     selectedTextRange.current = null;
   }, [active, projectId, step]);
+
+  useEffect(() => {
+    if (!editingText || !inlineEditorRef.current) return;
+    inlineEditorRef.current.focus();
+    const end = inlineEditorRef.current.value.length;
+    inlineEditorRef.current.setSelectionRange(end,end);
+  }, [editingText, active]);
 
   useEffect(() => {
     if (!textSelected) return;
@@ -325,7 +332,7 @@ export default function App() {
   }
 
   function textField(key: TextBlockKey): HTMLTextAreaElement | null {
-    return key === "title" ? titleRef.current : key === "body" ? bodyRef.current : eyebrowRef.current;
+    return editingText === key ? inlineEditorRef.current : null;
   }
 
   function rememberTextSelection(key: TextBlockKey): void {
@@ -489,6 +496,7 @@ export default function App() {
           point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
         setArtworkSelected(true);
         setTextSelected(null);
+        setEditingText(null);
         beginGesture();
         draggingRef.current = {
           pointerId:event.pointerId,offsetX:point.x-bounds.x,offsetY:point.y-bounds.y
@@ -511,13 +519,15 @@ export default function App() {
       beginGesture();
       textDraggingRef.current={
         pointerId:event.pointerId,slideId:selected.id,key:field,
-        offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85
+        offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85,
+        startX:event.clientX,startY:event.clientY,moved:false
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
     setTextSelected(null);
+    setEditingText(null);
     setArtworkSelected(false);
   }
 
@@ -534,6 +544,10 @@ export default function App() {
     }
     const textDrag=textDraggingRef.current;
     if (!textDrag || textDrag.pointerId !== event.pointerId || !selected || !textLayout) return;
+    const distance=Math.hypot(event.clientX-textDrag.startX,event.clientY-textDrag.startY);
+    if (!textDrag.moved && distance < 5) return;
+    textDrag.moved=true;
+    setEditingText(null);
     const point=pointerLocation(event);
     const current=selected.textBlocks?.[textDrag.key] ?? placementForRect(textLayout[textDrag.key]);
     changeTextPlacement(textDrag.key,{
@@ -547,8 +561,11 @@ export default function App() {
     const wasDragging = draggingRef.current?.pointerId === event.pointerId ||
       textDraggingRef.current?.pointerId === event.pointerId;
     if (draggingRef.current?.pointerId === event.pointerId) draggingRef.current=null;
+    const clickText=textDraggingRef.current?.pointerId === event.pointerId &&
+      !textDraggingRef.current.moved ? textDraggingRef.current.key : null;
     if (textDraggingRef.current?.pointerId === event.pointerId) textDraggingRef.current=null;
     if (wasDragging) endGesture();
+    if (clickText) setEditingText(clickText);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

@@ -207,6 +207,7 @@ export default function App() {
   useEffect(() => {
     setArtworkSelected(false);
     setTextSelected(null);
+    selectedTextRange.current = null;
   }, [active, projectId, step]);
 
   useEffect(() => {
@@ -449,6 +450,7 @@ export default function App() {
         point.y>=rect.top-10 && point.y<=rect.top+rect.height+10;
     });
     if (field && textLayout) {
+      selectedTextRange.current = null;
       setTextSelected(field);
       setArtworkSelected(false);
       const rect=textLayout[field];

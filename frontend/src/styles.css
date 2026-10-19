@@ -783,3 +783,25 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 @media (prefers-reduced-motion: reduce) {
   .markdown-toolbar button {transition:none}
 }
+
+
+/* Compact editor history actions: available on every slide. */
+.history-controls {
+  display: inline-flex; gap: 5px; align-items: center;
+  padding: 3px; border: 1px solid #e4d4c3; background: #fffaf3;
+  border-radius: 12px;
+}
+.history-button {
+  display: grid; place-items: center; border: none;
+  background: transparent; color: #72513e;
+  min-width: 32px; min-height: 31px; padding: 2px 6px;
+  font-size: 24px; line-height: 1; border-radius: 9px;
+  cursor: pointer; transition: background .15s ease;
+}
+.history-button:hover:not(:disabled) {background: #efe2d5}
+.history-button:disabled { opacity: .32; cursor: default }
+.history-button:focus-visible {outline: 2px solid #ad785c; outline-offset: 2px}
+@media(max-width:600px) {
+  .history-controls {gap: 1px; padding: 2px}
+  .history-button {min-width:29px; min-height:30px}
+}

@@ -95,7 +95,7 @@ export function sanitizeDraft(value: unknown): Draft {
               y: bounded(config.y, .25, .03, .94),
               width: bounded(config.width, .65, .16, .92),
               fontScale: bounded(config.fontScale, 1, .55, 1.7)
-            }]];
+            }]] as const;
           }))
         : undefined
     })) : [];

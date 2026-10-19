@@ -101,6 +101,13 @@ export function reconcileComposedSlides(
   const previous = new Map(existing.map(slide=>[slide.id,slide]));
   return composeSlides(cards).map(slide=>{
     const saved=previous.get(slide.id);
-    return saved ? {...saved,...slide} : slide;
+    // Planning cards may contain explicit image: undefined (from a previous
+    // card reorder). Only overwrite the authored text/order/role: a sparse
+    // plan must NEVER erase existing images or block positions.
+    return saved ? {
+      ...saved,
+      order: slide.order, role: slide.role,
+      eyebrow: slide.eyebrow, title: slide.title, body: slide.body
+    } : slide;
   });
 }

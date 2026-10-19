@@ -715,3 +715,97 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .premium-dialog, .premium-dialog::backdrop, .app-toast { animation: none; }
   .premium-plan, .premium-toggle-group button { transition: none; }
 }
+
+
+/* Accounts are deliberately unobtrusive; all controls stay invisible when feature disabled. */
+.account-header-trigger {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 5px 12px 5px 6px; min-height: 37px;
+  border-radius: 22px; border: 1px solid #e4d6c7;
+  background: #fffaf3; color: #735545;
+  font-size: 12px; font-weight: 760; white-space: nowrap;
+  cursor: pointer; transition: background .2s, border-color .2s;
+}
+.account-header-trigger:hover { background: #f1e5d9; border-color: #cbb19b; }
+.account-header-avatar {
+  display: grid; place-items: center; width: 26px; height: 26px;
+  border-radius: 50%; color: #fff8f0; background: #93715c;
+  font-size: 13px; font-weight: 780;
+}
+.account-dialog {
+  box-sizing: border-box;
+  width: min(515px, calc(100vw - 26px));
+  padding: 0; max-height: min(93vh, 800px);
+  overflow: auto; border: 1px solid #eadccc; border-radius: 24px;
+  background: #fffaf3; color: #553b2e;
+  box-shadow: 0 25px 80px #2d1d1659;
+}
+.account-dialog::backdrop {
+  background: rgba(35, 22, 16, .46);
+  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+}
+.account-panel { position: relative; padding: clamp(24px, 5vw, 39px); }
+.account-close {
+  position: absolute; top: 16px; right: 16px; width: 32px; height: 32px;
+  display: grid; place-items: center; background: #fffefa;
+  border-radius: 9px; border: 1px solid #e9d9c9; font-size: 23px;
+  color: #846c5c; cursor: pointer;
+}
+.account-close:hover { background: #f2e6da; }
+.account-eyebrow { color: #a5826c; font-size: 10px; font-weight: 850; letter-spacing: 1.65px; }
+.account-panel h2 {
+  margin: 24px 0 10px; font: 600 clamp(27px, 5vw, 37px)/1.1 Georgia, serif;
+  color: #533629; letter-spacing: -.55px;
+}
+.account-subtitle { font-size: 13px; line-height: 1.68; margin: 0 0 21px; color: #8e7869; }
+.account-auth-tabs {
+  display: flex; gap: 4px; background: #f0e3d7;
+  padding: 4px; border-radius: 12px; margin-bottom: 20px;
+}
+.account-auth-tabs button {
+  flex: 1; border: 0; padding: 11px; color: #8b7363; border-radius: 9px;
+  background: transparent; font-size: 12px; font-weight: 750; cursor: pointer;
+}
+.account-auth-tabs button.active { background: #fffcf7; color: #614333; box-shadow: 0 3px 9px #56301f12; }
+.account-auth-form { display: flex; flex-direction: column; gap: 9px; }
+.account-auth-form label { font-size: 12px; font-weight: 750; color: #795d4b; }
+.account-auth-form input {
+  width: 100%; min-height: 45px; border-radius: 11px;
+  border: 1px solid #e4d4c4; background: #fffdf9; color: #533f32;
+  padding: 11px 13px; font-size: 13px;
+}
+.account-auth-form input:focus-visible { outline: 2px solid #ae8469; outline-offset: 2px; }
+.account-auth-form .btn { width: 100%; margin-top: 12px; min-height: 47px; }
+.account-user-email { margin: 8px 0; font-size: 13px; color: #84695a; overflow-wrap: anywhere; }
+.account-tier {
+  display: inline-block; margin-bottom: 16px; padding: 5px 11px;
+  background: #e9ddd1; border-radius: 99px;
+  font-weight: 800; font-size: 11px; color: #705341;
+}
+.account-cloud-actions { display: flex; flex-direction: column; gap: 12px; }
+.account-cloud-item {
+  padding: 18px; border: 1px solid #e8d8c9;
+  border-radius: 15px; background: #fffdf9;
+}
+.account-cloud-item strong { display: block; font-size: 13px; color: #533b30; }
+.account-cloud-item p { margin: 9px 0 14px; font-size: 11px; color: #8a7466; line-height: 1.6; }
+.account-cloud-item .btn { min-height: 38px; font-size: 12px; }
+.account-result {
+  padding: 12px 14px; margin: 17px 0 0; border-radius: 11px;
+  background: #ecf3e8; color: #567159; font-size: 12px;
+  line-height: 1.6; border: 1px solid #d6e5d0;
+}
+.account-result.account-problem { background: #f9ece6; color: #a35a48; border-color: #eed5cb; }
+.account-privacy-note { margin: 18px 0 0; font-size: 11px; line-height: 1.6; color: #998373; }
+.account-signout {
+  display: block; padding: 9px 0; margin-top: 18px;
+  background: transparent; border: 0; color: #8d614c;
+  cursor: pointer; text-decoration: underline; text-underline-offset: 4px;
+  font-size: 12px; font-weight: 760;
+}
+@media(max-width: 600px) {
+  .account-header-trigger { padding: 5px; }
+  .account-header-trigger > span:last-child { display: none; }
+  .account-panel { padding: 24px 19px; }
+  .account-panel h2 { margin-top: 21px; }
+}

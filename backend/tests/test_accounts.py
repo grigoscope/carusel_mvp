@@ -9,11 +9,17 @@ from sqlalchemy.pool import StaticPool
 
 from app.main import app
 from app.database import Base, LoginSession, StoredProject, get_db, utc_timestamp
+from app import account_security as security
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
     monkeypatch.delenv("CARUSEL_ENV", raising=False)
+    monkeypatch.setenv("CARUSEL_SMTP_HOST", "localhost")
+    monkeypatch.setenv("CARUSEL_SMTP_FROM", "hello@example.test")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "http://localhost:5173")
+    MAILBOX.clear()
+    monkeypatch.setattr(security, "send_account_email", lambda address, purpose, token: MAILBOX.append((address,purpose,token)))
     engine = create_engine("sqlite+pysqlite:///:memory:",
                            connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
@@ -31,18 +37,22 @@ def client(monkeypatch):
         app.dependency_overrides.clear()
         engine.dispose()
 
+MAILBOX = []
 PASSWORD = "A-good-passphrase-2026"
 
 def register(client, email="alice@example.com"):
-    return client.post("/api/v1/auth/register",
-                       json={"email": email, "password": PASSWORD})
+    original = len(MAILBOX)
+    result = client.post("/api/v1/auth/register", json={"email":email,"password":PASSWORD})
+    assert result.status_code == 202, result.text
+    assert len(MAILBOX) == original + 1
+    return client.post("/api/v1/auth/verify-email",json={"token":MAILBOX[-1][2]})
 
 def csrf(client):
     return {"X-CSRF-Token": client.cookies.get("swipelab_csrf", "")}
 
 def test_registration_normalizes_email_and_creates_free_account(client):
     response = register(client, "Alice@EXAMPLE.COM")
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     assert response.json()["email"] == "alice@example.com"
     assert response.json()["plan"] == "free"
     assert "swipelab_session=" in response.headers["set-cookie"]
@@ -53,7 +63,7 @@ def test_registration_normalizes_email_and_creates_free_account(client):
 
 def test_duplicate_signup_and_bad_password_are_rejected(client):
     assert register(client).status_code == 201
-    assert register(client, "ALICE@example.com").status_code == 409
+    assert client.post("/api/v1/auth/register", json={"email":"ALICE@example.com","password":PASSWORD}).status_code == 202
     bad = client.post("/api/v1/auth/login",
                       json={"email": "alice@example.com", "password": "a"*15})
     assert bad.status_code == 401
@@ -84,7 +94,7 @@ def test_same_origin_only_for_state_mutations(client):
     accepted = client.post("/api/v1/auth/register",
                            headers={"Origin": "http://testserver"},
                            json={"email": "alice@example.com", "password": PASSWORD})
-    assert accepted.status_code == 201
+    assert accepted.status_code == 202
 
 def test_owner_isolation_for_projects(client):
     with TestClient(app) as alice, TestClient(app) as bob:

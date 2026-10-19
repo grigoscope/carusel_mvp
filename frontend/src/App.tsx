@@ -42,6 +42,15 @@ export default function App() {
     draft, setDraft, resetDraft, undo, redo, beginGesture, endGesture,
     canUndo, canRedo
   } = useDraftHistory(emptyDraft());
+  // Keep the latest editor state visible to async cloud transfers. If the
+  // user changes any local draft while a download is in flight, we abort
+  // instead of restoring a stale snapshot over their work.
+  const currentProjectsRef = useRef(projects);
+  currentProjectsRef.current = projects;
+  const currentDraftRef = useRef(draft);
+  currentDraftRef.current = draft;
+  const currentProjectIdRef = useRef(projectId);
+  currentProjectIdRef.current = projectId;
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
@@ -177,9 +186,17 @@ export default function App() {
 
   async function importFromAccount(): Promise<string> {
     if (!account) throw new Error("Сначала войди в аккаунт.");
+    const snapshotProjects = currentProjectsRef.current;
+    const snapshotDraft = currentDraftRef.current;
+    const snapshotProjectId = currentProjectIdRef.current;
     const snapshot = localProjectsSnapshot();
     const remote = await listCloudProjects();
     const result = await collectMissingCloudProjects(snapshot, remote, getCloudProject);
+    if (snapshotProjects !== currentProjectsRef.current ||
+        snapshotDraft !== currentDraftRef.current ||
+        snapshotProjectId !== currentProjectIdRef.current) {
+      throw new Error("За время загрузки проекты изменились. Ничего не перезаписано — повтори перенос.");
+    }
     if (result.incoming.length === 0) {
       return "Новых проектов нет. Совпадающие проекты не перезаписываются.";
     }

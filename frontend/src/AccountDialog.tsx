@@ -31,7 +31,7 @@ export function AccountDialog({
 
   useEffect(() => {
     const hash = window.location.hash;
-    const match = /^#(verify-email|reset-password)=([A-Za-z0-9_%-]+)$/.exec(hash);
+    const match = /^#(verify-email|reset-password)=([A-Za-z0-9_-]+)$/.exec(hash);
     if (!match) return;
     // Fragments do not travel to the HTTP server. Clear the token from the
     // address bar immediately; hold it in component memory only.

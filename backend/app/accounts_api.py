@@ -69,7 +69,10 @@ def register(data: Credentials, request: Request, db: Session = Depends(get_db))
 @router.post("/auth/resend-verification", response_model=MessageView, status_code=202)
 def resend_verification(data: EmailRequest, request: Request, db: Session = Depends(get_db)):
     enforce_mutation_security(request)
-    email = normalized_email(data.email)
+    try:
+        email = normalized_email(data.email)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Проверьте email") from None
     security.throttle(db, request, "resend", email)
     if not security.smtp_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
@@ -103,7 +106,10 @@ def verify_email(data: TokenPayload, request: Request, response: Response,
 def request_password_reset(data: EmailRequest, request: Request,
                            db: Session = Depends(get_db)):
     enforce_mutation_security(request)
-    email = normalized_email(data.email)
+    try:
+        email = normalized_email(data.email)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Проверьте email") from None
     security.throttle(db, request, "recovery", email)
     if not security.smtp_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")

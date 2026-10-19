@@ -124,6 +124,11 @@ def send_account_email(address: str, purpose: str, token: str) -> None:
                 if username:
                     smtp.login(username, password or "")
                 smtp.send_message(msg)
+        elif os.getenv("CARUSEL_SMTP_SECURITY", "ssl").lower() == "none":
+            if os.getenv("CARUSEL_ENV") == "production" or host not in ("localhost", "127.0.0.1", "::1"):
+                raise HTTPException(status_code=503, detail="Unencrypted SMTP is only allowed on localhost in development")
+            with smtplib.SMTP(host, port, timeout=12) as smtp:
+                smtp.send_message(msg)
         else:
             with smtplib.SMTP_SSL(host, port, timeout=12,
                                   context=ssl.create_default_context()) as smtp:

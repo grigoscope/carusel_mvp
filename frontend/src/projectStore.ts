@@ -81,7 +81,23 @@ export function sanitizeDraft(value: unknown): Draft {
       imageY: typeof item.imageY === "number" && Number.isFinite(item.imageY)
         ? Math.max(0, Math.min(1, item.imageY)) : undefined,
       imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
-        ? Math.max(.16, Math.min(.75, item.imageScale)) : undefined
+        ? Math.max(.16, Math.min(.75, item.imageScale)) : undefined,
+      textBlocks: isObject(item.textBlocks)
+        ? Object.fromEntries((["title", "body", "eyebrow"] as const).flatMap(key => {
+            const entry = item.textBlocks as Record<string, unknown>;
+            const config = entry[key];
+            if (!isObject(config)) return [];
+            const bounded = (value: unknown, fallback: number, min: number, max: number) =>
+              typeof value === "number" && Number.isFinite(value)
+                ? Math.max(min, Math.min(max, value)) : fallback;
+            return [[key, {
+              x: bounded(config.x, .08, 0, .95),
+              y: bounded(config.y, .25, .03, .94),
+              width: bounded(config.width, .65, .16, .92),
+              fontScale: bounded(config.fontScale, 1, .55, 1.7)
+            }]];
+          }))
+        : undefined
     })) : [];
   return {
     topic: typeof value.topic === "string" ? value.topic.slice(0, 180) : base.topic,

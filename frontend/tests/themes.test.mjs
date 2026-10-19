@@ -8,7 +8,7 @@ const slide = {
 };
 
 function mockCanvas() {
-  const result = { gradients: [], frames: 0, fills: 0, images: 0 };
+  const result = { gradients: [], frames: 0, fills: 0, images: 0, drawnImages: [] };
   const ctx = {
     fillStyle: "",
     strokeStyle: "",
@@ -24,7 +24,7 @@ function mockCanvas() {
       return { addColorStop(position, color) { stops.push([position, color]); } };
     },
     beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {}, fillText() {},
-    save() {}, restore() {}, roundRect() {}, clip() {}, drawImage() { result.images++; },
+    save() {}, restore() {}, roundRect() {}, clip() {}, drawImage(...args) { result.images++; result.drawnImages.push(args); },
     measureText(text) { return { width: String(text).length * 10 }; }
   };
   return { canvas: { width: 0, height: 0, getContext() { return ctx; } }, result };
@@ -76,4 +76,18 @@ test("user illustrations render in both inset and photo-background modes", () =>
     drawSlide(canvas, { ...slide, imageMode: mode }, "instagram_portrait", "latte", 0, 3, "@demo", image);
     assert.equal(result.images, 1, mode);
   }
+});
+
+test("illustration preview and exports draw the uncropped full image at selection bounds", () => {
+  const image={naturalWidth:2000,naturalHeight:900};
+  const slideWithImage={...slide,imageScale:.55,imageX:.2,imageY:.5,imageMode:"illustration"};
+  const {canvas,result}=mockCanvas();
+  drawSlide(canvas,slideWithImage,"instagram_portrait","latte",0,3,"@demo",image);
+  assert.equal(result.images,1);
+  const args=result.drawnImages[0];
+  assert.equal(args.length,5,"drawImage must draw the complete source, never use cover crop");
+  const [source,x,y,width,height]=args;
+  assert.equal(source,image);
+  assert.ok(Math.abs(width/height - 2000/900)<1e-10);
+  assert.ok(width>0 && height>0 && x>=0 && y>=0);
 });

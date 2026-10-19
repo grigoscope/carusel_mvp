@@ -158,3 +158,15 @@ def test_existing_anonymous_generator_survives(client):
         "topic": "Hello world", "source_text": "One: Details of the thing.", "slide_count": 3,
     })
     assert response.status_code == 200
+
+
+def test_account_features_hidden_until_explicit_local_enablement(client, monkeypatch):
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "sqlite:///dev-test.db")
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": False}
+    assert client.get("/api/v1/projects").status_code == 503
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
+    monkeypatch.delenv("CARUSEL_ACCOUNTS_PUBLIC_READY", raising=False)
+    monkeypatch.delenv("CARUSEL_ENV", raising=False)

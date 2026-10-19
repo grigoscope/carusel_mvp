@@ -44,6 +44,7 @@ echo "==> Frontend dependencies / TypeScript / production build"
   npm run test:images
   npm run test:projects
   npm run test:premium
+  npm run test:cloud
   npm run build
 )
 

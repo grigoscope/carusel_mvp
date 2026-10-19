@@ -41,7 +41,11 @@ class StoredProject(Base):
 _engine = None
 
 def accounts_enabled() -> bool:
-    return os.getenv("CARUSEL_ACCOUNTS_ENABLED", "").strip().lower() in {"true", "1", "yes"}
+    requested = os.getenv("CARUSEL_ACCOUNTS_ENABLED", "").strip().lower() in {"true", "1", "yes"}
+    # Defence in depth: production requires an additional explicit rollout flag.
+    if os.getenv("CARUSEL_ENV") == "production":
+        return requested and os.getenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "") == "1"
+    return requested
 
 def database_url() -> str:
     if not accounts_enabled():

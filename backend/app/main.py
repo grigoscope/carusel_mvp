@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from .generator import generate_carousel
 from .models import GenerateRequest, GenerateResponse
 from .accounts_api import router as accounts_router
+from .database import accounts_enabled
 
 IS_PRODUCTION = os.getenv("CARUSEL_ENV") == "production"
 
@@ -40,6 +41,13 @@ if not IS_PRODUCTION:
 @app.get("/api/v1/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/v1/features")
+def features() -> dict[str, bool]:
+    """Allow UI to discover whether account flows are intentionally configured."""
+    return {"accounts_enabled": accounts_enabled() and bool(os.getenv("CARUSEL_DATABASE_URL"))}
+
 
 
 @app.post("/api/v1/carousels/generate", response_model=GenerateResponse)

@@ -8,6 +8,7 @@ import { PremiumDialog } from "./PremiumDialog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
+import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
 import { composeSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
@@ -404,7 +405,7 @@ export default function App() {
   function changeTextFont(key: TextBlockKey, delta: number): void {
     if (!selected || !textLayout) return;
     const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
-    changeTextPlacement(key,{...current,fontScale:Math.max(.55,Math.min(1.7,current.fontScale+delta))},selected.id);
+    changeTextPlacement(key,{...current,fontScale:clampTextFontScale(current.fontScale+delta)},selected.id);
   }
 
   function resetTextPosition(key: TextBlockKey): void {
@@ -605,9 +606,12 @@ export default function App() {
     const horizontalChange = dx * (right ? 1 : -1);
     const verticalChange = dy * (bottom ? 1 : -1);
     const aspect = drag.height / Math.max(1, drag.width);
-    const maxWidth = Math.min(dimensions.width * .86, dimensions.height * .58 / aspect);
+    const sizing = imageSizing(dimensions.width, dimensions.height, aspect);
     const deltaWidth = (horizontalChange + verticalChange / aspect) / 2;
-    const scale = Math.max(.16, Math.min(.75, drag.startScale + deltaWidth / maxWidth * .75));
+    const scale = clampImageScale(
+      drag.startScale + deltaWidth / sizing.baseWidth * .75,
+      sizing.maxScale
+    );
     const nextBounds = illustrationBounds(
       { ...selected, imageScale: scale, imageX: 0, imageY: 0 },
       dimensions.width, dimensions.height, loadedArtworkRef.current ?? undefined
@@ -659,8 +663,8 @@ export default function App() {
     const bottom=drag.corner.includes("bottom");
     const width=Math.max(165,Math.min(dimensions.width*.92,
       drag.rect.width+(right?dx:-dx)));
-    const fontScale=Math.max(.55,Math.min(1.7,
-      drag.rect.fontScale+(bottom?dy:-dy)/Math.max(160,drag.rect.height)*.24));
+    const fontScale=clampTextFontScale(
+      drag.rect.fontScale+(bottom?dy:-dy)/Math.max(160,drag.rect.height)*.24);
     const x=right?drag.rect.x:drag.rect.x+drag.rect.width-width;
     changeTextPlacement(drag.key,{
       x:x/dimensions.width,y:drag.rect.baseline/dimensions.height,

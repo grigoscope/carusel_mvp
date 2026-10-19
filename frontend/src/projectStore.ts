@@ -1,4 +1,6 @@
 import type { Language, Platform, Slide, ThemeName } from "./types";
+import { newIdeaSlides, validateIdeaSlides, legacyOutlineToCards } from "./ideaComposer.js";
+import { IMAGE_SCALE_MIN, IMAGE_SCALE_MAX, TEXT_FONT_MIN, TEXT_FONT_MAX } from "./editorSizing.js";
 
 export interface Draft {
   topic: string;
@@ -13,6 +15,9 @@ export interface Draft {
   theme: ThemeName;
   handle: string;
   slides: Slide[];
+  /** Kept as a fixed value to read/write legacy local projects safely. */
+  compositionMode: "cards";
+  ideaSlides: Slide[];
 }
 
 export interface LocalProject {
@@ -47,7 +52,9 @@ export function emptyDraft(): Draft {
     closingBody: "Сохраните пост, чтобы не потерять.",
     theme: "latte",
     handle: "@your.handle",
-    slides: []
+    slides: [],
+    compositionMode: "cards",
+    ideaSlides: newIdeaSlides(createLocalId)
   };
 }
 
@@ -81,7 +88,23 @@ export function sanitizeDraft(value: unknown): Draft {
       imageY: typeof item.imageY === "number" && Number.isFinite(item.imageY)
         ? Math.max(0, Math.min(1, item.imageY)) : undefined,
       imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
-        ? Math.max(.16, Math.min(.75, item.imageScale)) : undefined
+        ? Math.max(IMAGE_SCALE_MIN, Math.min(IMAGE_SCALE_MAX, item.imageScale)) : undefined,
+      textBlocks: isObject(item.textBlocks)
+        ? Object.fromEntries((["title", "body", "eyebrow"] as const).flatMap(key => {
+            const entry = item.textBlocks as Record<string, unknown>;
+            const config = entry[key];
+            if (!isObject(config)) return [];
+            const bounded = (value: unknown, fallback: number, min: number, max: number) =>
+              typeof value === "number" && Number.isFinite(value)
+                ? Math.max(min, Math.min(max, value)) : fallback;
+            return [[key, {
+              x: bounded(config.x, .08, 0, .95),
+              y: bounded(config.y, .25, .03, .94),
+              width: bounded(config.width, .65, .16, .92),
+              fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX)
+            }]] as const;
+          }))
+        : undefined
     })) : [];
   return {
     topic: typeof value.topic === "string" ? value.topic.slice(0, 180) : base.topic,
@@ -99,6 +122,30 @@ export function sanitizeDraft(value: unknown): Draft {
     closingBody: typeof value.closingBody === "string" ? value.closingBody.slice(0, 1100) : base.closingBody,
     theme: THEMES.includes(value.theme as ThemeName) ? value.theme as ThemeName : base.theme,
     handle: typeof value.handle === "string" ? value.handle.slice(0, 50) : base.handle,
+    // UI has one authoring flow now. Older outline data is converted into
+    // editable cards without discarding the actual completed slides or media.
+    compositionMode: "cards",
+    ideaSlides: value.compositionMode === "cards" &&
+      Array.isArray(value.ideaSlides) && value.ideaSlides.length >= 2
+      ? value.ideaSlides.slice(0,30).filter((item): item is Record<string,unknown> =>
+          isObject(item) && typeof item.id === "string" &&
+          typeof item.title === "string" && typeof item.body === "string" &&
+          typeof item.eyebrow === "string"
+        ).map((item,index,list)=>({
+          id:String(item.id).slice(0,100), order:index+1,
+          role:(index===0?"cover":index===list.length-1?"closing":"content") as Slide["role"],
+          title:String(item.title).slice(0,250),
+          body:String(item.body).slice(0,1100),
+          eyebrow:String(item.eyebrow).slice(0,100)
+        }))
+      : legacyOutlineToCards(
+          slides,
+          typeof value.topic === "string" ? value.topic : "",
+          typeof value.source === "string" ? value.source : "",
+          typeof value.closingTitle === "string" ? value.closingTitle : base.closingTitle,
+          typeof value.closingBody === "string" ? value.closingBody : base.closingBody,
+          createLocalId
+        ),
     slides
   };
 }
@@ -184,5 +231,5 @@ export function persistProjects(projects: LocalProject[]): boolean {
 }
 
 export function canProceed(draft: Draft): boolean {
-  return draft.topic.trim().length >= 3 && draft.source.trim().length >= 10;
+  return validateIdeaSlides(draft.ideaSlides);
 }

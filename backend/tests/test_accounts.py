@@ -159,7 +159,6 @@ def test_existing_anonymous_generator_survives(client):
     })
     assert response.status_code == 200
 
-
 def test_account_features_hidden_until_explicit_local_enablement(client, monkeypatch):
     monkeypatch.setenv("CARUSEL_DATABASE_URL", "sqlite:///dev-test.db")
     assert client.get("/api/v1/features").json() == {"accounts_enabled": True}

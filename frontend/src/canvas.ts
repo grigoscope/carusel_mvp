@@ -1,5 +1,8 @@
 import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
+import { drawRichText } from "./richText.js";
+import { computeSlideTextLayout } from "./textLayout.js";
+import { imageSizing, clampImageScale } from "./editorSizing.js";
 
 export interface Palette {
   background: string;
@@ -36,76 +39,31 @@ export function canvasDimensions(platform: Platform, ratioWidth = 4, ratioHeight
   return formatDimensions(platform, ratioWidth, ratioHeight);
 }
 
-/** Shared picture bounds for the Canvas renderer and pointer drag hit-testing. */
+/** Put newly pasted media in a predictable lower-right area of the slide. */
+export function initialImagePlacement(width: number, height: number) {
+  return { imageX: .56, imageY: height < width ? .36 : .50, imageScale: .34 };
+}
+
+/** Identical image geometry for preview, export, hit testing and resize handles.
+ * Preserve the complete source aspect ratio. Never crop a pasted screenshot.
+ */
 export function illustrationBounds(
-  slide: Slide, width: number, height: number, picture?: Pick<HTMLImageElement, "naturalWidth" | "naturalHeight">
+  slide: Slide, width: number, height: number,
+  picture?: Pick<HTMLImageElement, "naturalWidth" | "naturalHeight">
 ) {
-  const scale = typeof slide.imageScale === "number" && Number.isFinite(slide.imageScale)
-    ? Math.max(.16, Math.min(.75, slide.imageScale)) : .29;
-  const w = width * scale;
-  const aspect = picture?.naturalWidth && picture.naturalHeight
-    ? picture.naturalHeight / picture.naturalWidth : 1;
-  const h = Math.max(55, Math.min(height * .38, w * aspect));
-  const x = Math.max(0, Math.min(width - w, (slide.imageX ?? .65) * width));
-  const y = Math.max(0, Math.min(height - h, (slide.imageY ?? .52) * height));
+  const rawWidth = picture?.naturalWidth && picture.naturalWidth > 0 ? picture.naturalWidth : 1;
+  const rawHeight = picture?.naturalHeight && picture.naturalHeight > 0 ? picture.naturalHeight : 1;
+  const aspect = rawHeight / rawWidth;
+  const sizing = imageSizing(width, height, aspect);
+  const scale = clampImageScale(slide.imageScale ?? .34, sizing.maxScale);
+  // No hidden '58% of slide height' cap after the user explicitly resizes it.
+  const w = sizing.baseWidth * (scale / .75);
+  const h = w * aspect;
+  const coordinateX = (slide.imageX ?? .56) * width;
+  const coordinateY = (slide.imageY ?? .50) * height;
+  const x = Math.max(0, Math.min(width - w, Number.isFinite(coordinateX) ? coordinateX : 0));
+  const y = Math.max(0, Math.min(height - h, Number.isFinite(coordinateY) ? coordinateY : 0));
   return { x, y, width: w, height: h };
-}
-
-function linesFor(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    if (!paragraph.trim()) {
-      lines.push("");
-      continue;
-    }
-    let current = "";
-    for (const word of paragraph.trim().split(/\s+/)) {
-      const candidate = current ? current + " " + word : word;
-      if (ctx.measureText(candidate).width <= maxWidth) {
-        current = candidate;
-        continue;
-      }
-      if (current) lines.push(current);
-      current = "";
-      // Break very long words as a fallback (URLs and unspaced text).
-      for (const char of word) {
-        if (current && ctx.measureText(current + char).width > maxWidth) {
-          lines.push(current);
-          current = char;
-        } else {
-          current += char;
-        }
-      }
-    }
-    if (current) lines.push(current);
-  }
-  return lines;
-}
-
-function drawText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  width: number,
-  size: number,
-  lineHeight: number,
-  maxLines: number,
-  weight = 700
-): number {
-  ctx.font = `${weight} ${size}px Arial, sans-serif`;
-  let lines = linesFor(ctx, text, width);
-  if (lines.length > maxLines) {
-    lines = lines.slice(0, maxLines);
-    let tail = lines[maxLines - 1];
-    while (tail && ctx.measureText(tail + "…").width > width) tail = tail.slice(0, -1);
-    lines[maxLines - 1] = tail + "…";
-  }
-  for (const line of lines) {
-    ctx.fillText(line, x, y);
-    y += lineHeight;
-  }
-  return y;
 }
 
 /** Fill a rectangle without stretching a user-provided illustration. */
@@ -135,7 +93,8 @@ export function drawSlide(
   total: number,
   handle: string,
   illustration?: HTMLImageElement,
-  dimensionsOverride?: { width: number; height: number }
+  dimensionsOverride?: { width: number; height: number },
+  hiddenEditingBlock?: "eyebrow" | "title" | "body"
 ): void {
   const { width, height } = dimensionsOverride || canvasDimensions(platform);
   canvas.width = width;
@@ -178,57 +137,34 @@ export function drawSlide(
   ctx.stroke();
   ctx.globalAlpha = 1;
 
+  const hasInsetImage = !!illustration && slide.imageMode !== "background";
+  const bounds = hasInsetImage && illustration
+    ? illustrationBounds(slide, width, height, illustration) : null;
+  const layout = computeSlideTextLayout(ctx, slide, width, height, bounds ?? undefined);
+
   ctx.fillStyle = p.accent;
   ctx.fillRect(pad, 76, 44, 9);
-  ctx.font = "bold 24px Arial, sans-serif";
-  ctx.fillText((slide.eyebrow || "SWIPELAB").toUpperCase().slice(0, 44), pad, 146);
+  if (hiddenEditingBlock !== "eyebrow") drawRichText(ctx, (slide.eyebrow || "SWIPELAB").toUpperCase(), layout.eyebrow.x,
+    layout.eyebrow.baseline, layout.eyebrow.width, layout.eyebrow.fontSize,
+    layout.eyebrow.lineHeight, layout.eyebrow.maxLines, layout.eyebrow.weight);
 
-  const isCover = slide.role === "cover";
-  const isClosing = slide.role === "closing";
-  // Wide formats (YouTube 16:9) need a compact typography scale to keep
-  // both the headline and description clear of the footer.
-  const compact = height < 950;
-  const headlineTop = compact
-    ? height * (isCover ? .27 : isClosing ? .25 : .20)
-    : isCover ? height * .30 : isClosing ? height * .37 : 292;
-  const titleSize = compact ? (isCover ? 61 : 49) : isCover ? 90 : isClosing ? 77 : 70;
-  const titleLines = compact ? 3 : isCover ? 6 : 5;
   ctx.fillStyle = p.foreground;
+  const titleEnd = hiddenEditingBlock === "title"
+    ? layout.title.baseline + layout.title.height
+    : drawRichText(ctx, slide.title || "Без заголовка", layout.title.x,
+        layout.title.baseline, layout.title.width, layout.title.fontSize,
+        layout.title.lineHeight, layout.title.maxLines, layout.title.weight).endY;
 
-  // Scale long headlines down before rendering, so text remains inside the safe area.
-  let fitted = titleSize;
-  while (fitted > (compact ? 30 : 38)) {
-    ctx.font = `bold ${fitted}px Arial, sans-serif`;
-    if (linesFor(ctx, slide.title || "Без заголовка", usable).length <= titleLines) break;
-    fitted -= 4;
-  }
-  const titleEnd = drawText(
-    ctx, slide.title || "Без заголовка", pad, headlineTop,
-    usable, fitted, fitted * (compact ? 1.12 : 1.18), titleLines, 800
-  );
   ctx.fillStyle = p.accent;
-  ctx.fillRect(pad, titleEnd + 10, 110, 6);
+  ctx.fillRect(layout.title.x, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
-  const bodyTop = titleEnd + (compact ? 40 : 80);
-  const bodySize = compact ? 23 : 32;
-  const bodyLineHeight = compact ? 31 : 43;
-  const availableLines = Math.max(1, Math.floor(
-    (height - (compact ? 178 : 210) - bodyTop) / bodyLineHeight
-  ));
-  const hasInsetImage = !!illustration && slide.imageMode !== "background";
-  const bodyWidth = hasInsetImage ? Math.max(160, usable - 340) : usable;
-  drawText(ctx, slide.body, pad, bodyTop, bodyWidth, bodySize, bodyLineHeight, availableLines, 400);
-  if (hasInsetImage && illustration) {
-    const bounds = illustrationBounds(slide, width, height, illustration);
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(bounds.x, bounds.y, bounds.width, bounds.height, 24);
-    ctx.clip();
-    drawCoverImage(ctx, illustration, bounds.x, bounds.y, bounds.width, bounds.height);
-    ctx.restore();
-    ctx.strokeStyle = p.accent;
-    ctx.lineWidth = 5;
-    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
+  if (hiddenEditingBlock !== "body") drawRichText(ctx, slide.body, layout.body.x,
+    layout.body.baseline, layout.body.width, layout.body.fontSize,
+    layout.body.lineHeight, layout.body.maxLines, layout.body.weight);
+  if (bounds && illustration) {
+    // PNG/WEBP transparency stays visible. Do not 'cover' crop screenshots,
+    // add decorative frames, or stretch charts to fit an arbitrary rectangle.
+    ctx.drawImage(illustration, bounds.x, bounds.y, bounds.width, bounds.height);
   }
 
   ctx.strokeStyle = p.muted;

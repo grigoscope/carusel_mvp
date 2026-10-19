@@ -7,6 +7,17 @@ export type Language = "ru" | "en";
 export type SlideRole = "cover" | "content" | "closing";
 export type ThemeName = "midnight" | "paper" | "electric" | "editorial" | "latte" | "clay" | "sage" | "sunset" | "ocean" | "aurora";
 
+export type TextBlockKey = "eyebrow" | "title" | "body";
+
+/** Normalized positions, relative width and independent font scaling. */
+export interface TextBlockPlacement {
+  x: number;
+  y: number;
+  width: number;
+  fontScale: number;
+}
+export type TextBlockPlacements = Partial<Record<TextBlockKey, TextBlockPlacement>>;
+
 export interface Slide {
   id: string;
   order: number;
@@ -20,6 +31,7 @@ export interface Slide {
   imageX?: number;
   imageY?: number;
   imageScale?: number;
+  textBlocks?: TextBlockPlacements;
 }
 
 export interface GenerateResponse {

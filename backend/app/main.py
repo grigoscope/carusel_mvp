@@ -38,16 +38,15 @@ if not IS_PRODUCTION:
     )
 
 
+@app.get("/api/v1/features")
+def features() -> dict[str, bool]:
+    """The UI only offers accounts after deliberate opt-in and DB configuration."""
+    return {"accounts_enabled": accounts_enabled() and bool(os.getenv("CARUSEL_DATABASE_URL"))}
+
+
 @app.get("/api/v1/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-
-
-@app.get("/api/v1/features")
-def features() -> dict[str, bool]:
-    """Allow UI to discover whether account flows are intentionally configured."""
-    return {"accounts_enabled": accounts_enabled() and bool(os.getenv("CARUSEL_DATABASE_URL"))}
-
 
 
 @app.post("/api/v1/carousels/generate", response_model=GenerateResponse)

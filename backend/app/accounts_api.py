@@ -118,6 +118,10 @@ def save_project(project_id: str, data: ProjectPayload, request: Request,
     project = db.get(StoredProject, identifier)
     if project is not None and project.account_id != account.id:
         raise HTTPException(status_code=404, detail="Проект не найден")
+    # A manual backup is create-only. Another device may upload the same ID
+    # after the initial list call; never overwrite it on that race.
+    if project is not None and request.headers.get("if-none-match") == "*":
+        raise HTTPException(status_code=412, detail="Копия проекта уже существует")
     now = utc_timestamp()
     topic = data.draft.get("topic", "")
     if not isinstance(topic, str):

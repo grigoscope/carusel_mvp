@@ -46,6 +46,7 @@ async function send<T>(path: string, init: RequestInit = {}, mutation = false): 
       403: "Сессия изменилась. Обнови страницу и попробуй снова.",
       404: "Проект недоступен.",
       409: "Такой email или проект уже существует, либо достигнут лимит.",
+      412: "Копия проекта уже появилась в облаке. Проверь список перед повторной попыткой.",
       422: "Проверь почту, пароль и размер проекта.",
       429: "Слишком много попыток. Попробуй позже.",
       503: "Аккаунты сейчас недоступны."
@@ -100,6 +101,6 @@ export function getCloudProject(id: string): Promise<RemoteProject> {
 
 export function storeCloudProject(id: string, draft: object): Promise<RemoteProject> {
   return send<RemoteProject>("/projects/" + encodeURIComponent(id), {
-    method: "PUT", body: JSON.stringify({ draft })
+    method: "PUT", headers: { "If-None-Match": "*" }, body: JSON.stringify({ draft })
   }, true);
 }

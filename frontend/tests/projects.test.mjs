@@ -82,12 +82,14 @@ test("transparent PNG survives saving and loading without losing alpha format", 
   assert.deepEqual([restored.imageX, restored.imageY, restored.imageScale], [.33, .42, .5]);
 });
 
-test("idea requires topic and meaningful description", () => {
+test("idea depends only on card titles; old free-form source cannot bypass validation", () => {
   const draft = emptyDraft();
   draft.topic = "Про IT";
   draft.source = "Как проходит мой рабочий день";
+  assert.equal(canProceed(draft), false);
+  draft.ideaSlides[0].title = "Новая обложка";
   assert.equal(canProceed(draft), true);
-  draft.topic = "X";
+  draft.ideaSlides[0].title = "X";
   assert.equal(canProceed(draft), false);
 });
 
@@ -138,4 +140,115 @@ test("quota errors are surfaced, not silently treated as successful storage", ()
   globalThis.localStorage = { setItem: () => { throw new Error("QuotaExceededError"); }, getItem: () => null };
   try { assert.equal(persistProjects([createProject()]), false); }
   finally { globalThis.localStorage = original; }
+});
+
+test("per-slide Markdown and moved text blocks survive local persistence",()=>{
+  saved.clear();
+  const project=createProject();
+  project.draft.slides=[{
+    id:"text-1",order:1,role:"cover",eyebrow:"TITLE",
+    title:"Hello **world**",body:"This is *italic* and ~~removed~~",
+    textBlocks:{
+      title:{x:.13,y:.45,width:.51,fontScale:1.3},
+      body:{x:.29,y:.72,width:.32,fontScale:.7}
+    }
+  }];
+  assert.equal(persistProjects([project]),true);
+  const restored=readProjects()[0].draft.slides[0];
+  assert.equal(restored.title,"Hello **world**");
+  assert.equal(restored.body,"This is *italic* and ~~removed~~");
+  assert.deepEqual(restored.textBlocks.title,{x:.13,y:.45,width:.51,fontScale:1.3});
+  assert.deepEqual(restored.textBlocks.body,{x:.29,y:.72,width:.32,fontScale:.7});
+});
+
+test("stored text positions and font size are sanitized",()=>{
+  const draft=sanitizeDraft({slides:[{
+    id:"text-invalid",order:1,role:"cover",eyebrow:"E",title:"T",body:"B",
+    textBlocks:{
+      title:{x:-99,y:999,width:5,fontScale:500},
+      body:{x:Infinity,y:-8,width:-4,fontScale:0}
+    }
+  }]});
+  assert.deepEqual(draft.slides[0].textBlocks.title,{x:0,y:.94,width:.92,fontScale:3.5});
+  assert.deepEqual(draft.slides[0].textBlocks.body,{x:.08,y:.03,width:.16,fontScale:.4});
+});
+
+test("new project starts with cover and final; both are persisted safely",()=>{
+  saved.clear();
+  const project=createProject();
+  assert.equal(project.draft.compositionMode,"cards");
+  assert.deepEqual(project.draft.ideaSlides.map(card=>card.role),["cover","closing"]);
+  project.draft.ideaSlides[0].title="Заголовок обложки";
+  assert.equal(canProceed(project.draft),true);
+  project.draft.ideaSlides.splice(1,0,{
+    id:"middle",order:2,role:"content",eyebrow:"СЛАЙД",title:"Середина",body:"Описание"
+  });
+  assert.equal(persistProjects([project]),true);
+  const stored=readProjects()[0].draft;
+  assert.equal(stored.compositionMode,"cards");
+  assert.deepEqual(stored.ideaSlides.map(card=>card.role),["cover","content","closing"]);
+  assert.equal(stored.ideaSlides[1].body,"Описание");
+});
+
+test("old outline drafts migrate into cards, keeping original source text",()=>{
+  saved.clear();
+  const old=createProject();
+  old.draft.compositionMode="outline";
+  delete old.draft.ideaSlides;
+  old.draft.topic="Прежняя тема";
+  old.draft.source="Первый тезис\nВторой тезис";
+  assert.equal(persistProjects([old]),true);
+  const updated=readProjects()[0].draft;
+  assert.equal(updated.compositionMode,"cards");
+  assert.equal(updated.topic,"Прежняя тема");
+  assert.equal(updated.source,"Первый тезис\nВторой тезис");
+  assert.deepEqual(updated.ideaSlides.map(card=>card.role),
+    ["cover","content","content","closing"]);
+  assert.deepEqual(updated.ideaSlides.slice(1,3).map(card=>card.title),
+    ["Первый тезис","Второй тезис"]);
+  assert.equal(canProceed(updated),true);
+});
+
+test("untrusted planned slides are bounded and cannot import oversized images",()=>{
+  const draft=sanitizeDraft({compositionMode:"cards",ideaSlides:[
+    {id:"cover",title:"Start",body:"X",eyebrow:"E",image:"data:image/png;base64,abc"},
+    {id:"final",title:"Done",body:"Y",eyebrow:"E"}
+  ]});
+  assert.equal(draft.ideaSlides[0].image,undefined);
+  assert.deepEqual(draft.ideaSlides.map(c=>c.role),["cover","closing"]);
+});
+
+test("enlarged images and text survive reload without reverting to old limits",()=>{
+  saved.clear();
+  const project=createProject();
+  project.draft.slides=[{
+    id:"resize",role:"content",order:1,eyebrow:"",title:"Title",body:"Details",
+    image:"data:image/png;base64,AAAA",imageScale:1.05,
+    imageX:.2,imageY:.2,
+    textBlocks:{title:{x:.1,y:.2,width:.7,fontScale:2.8}}
+  }];
+  assert.equal(persistProjects([project]),true);
+  const slide=readProjects()[0].draft.slides[0];
+  assert.equal(slide.imageScale,1.05);
+  assert.equal(slide.textBlocks.title.fontScale,2.8);
+});
+
+test("old rendered outline projects keep their slide images and become editable cards",()=>{
+  saved.clear();
+  const old=createProject();
+  old.draft.compositionMode="outline";
+  old.draft.topic="Карусель";
+  old.draft.source="Old text";
+  old.draft.slides=[
+    {id:"cover-id",order:1,role:"cover",eyebrow:"A",title:"Старый заголовок",body:"Введение",
+     image:"data:image/png;base64,AAAA",imageMode:"illustration",imageScale:1.1},
+    {id:"final-id",order:2,role:"closing",eyebrow:"B",title:"Финальный слайд",body:"Готово"}
+  ];
+  assert.equal(persistProjects([old]),true);
+  const project=readProjects()[0].draft;
+  assert.deepEqual(project.ideaSlides.map(card=>card.id),["cover-id","final-id"]);
+  assert.equal(project.ideaSlides[0].image,undefined,"avoid duplicating media in planner");
+  assert.equal(project.slides[0].image,"data:image/png;base64,AAAA");
+  assert.equal(project.slides[0].imageScale,1.1);
+  assert.equal(project.compositionMode,"cards");
 });

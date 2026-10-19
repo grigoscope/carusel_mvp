@@ -37,7 +37,6 @@ export default function App() {
   } = useDraftHistory(emptyDraft());
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
@@ -312,8 +311,7 @@ export default function App() {
   };
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]): void {
-    const typingKey = (["topic","source","closingTitle","closingBody","handle"] as const)
-      .includes(key as "topic") ? String(key) : undefined;
+    const typingKey = key === "handle" ? "handle" : undefined;
     setDraft(old => ({ ...old, [key]: value }), typingKey);
   }
 
@@ -406,7 +404,7 @@ export default function App() {
   }
 
   async function insertImage(file: File, targetId: string): Promise<void> {
-    if (imageBusy || busy || exportBusy) return;
+    if (imageBusy || exportBusy) return;
     setImageBusy(true);
     setError("");
     try {
@@ -472,7 +470,7 @@ export default function App() {
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [step, projectId, selected?.id, imageBusy, busy, exportBusy, draft.slides]);
+  }, [step, projectId, selected?.id, imageBusy, exportBusy, draft.slides]);
 
   function pointerLocation(event: ReactPointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -736,7 +734,7 @@ export default function App() {
   }
 
   function runGeneration(): void {
-    if (exportBusy || busy || !canProceed(draft)) return;
+    if (exportBusy || !canProceed(draft)) return;
     try {
       const prepared = reconcileComposedSlides(ideaSlides, slides);
       setDraft(old => ({ ...old, topic: prepared[0].title, slides: prepared }));
@@ -750,7 +748,7 @@ export default function App() {
   }
 
   async function exportPng(): Promise<void> {
-    if (!selected || exportBusy || busy) return;
+    if (!selected || exportBusy) return;
     setError("");
     try {
       const canvas = document.createElement("canvas");
@@ -764,7 +762,7 @@ export default function App() {
   }
 
   async function exportAll(format: "zip" | "pdf"): Promise<void> {
-    if (!slides.length || exportBusy || busy) return;
+    if (!slides.length || exportBusy) return;
     setExportBusy(format);
     setExportProgress("Подготовка экспорта...");
     setError("");
@@ -834,17 +832,17 @@ export default function App() {
                   <strong>Скачать карусель</strong>
                   <span>Выбери удобный формат</span>
                 </div>
-                <button type="button" disabled={busy || !!exportBusy}
+                <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportPng(); }}>
                   <span className="export-icon" aria-hidden="true">▧</span>
                   <span><strong>Текущий слайд</strong><small>PNG · 1080 px</small></span>
                 </button>
-                <button type="button" disabled={busy || !!exportBusy}
+                <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportAll("zip"); }}>
                   <span className="export-icon" aria-hidden="true">▦</span>
                   <span><strong>Все слайды</strong><small>ZIP · PNG по отдельности</small></span>
                 </button>
-                <button type="button" disabled={busy || !!exportBusy}
+                <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportAll("pdf"); }}>
                   <span className="export-icon" aria-hidden="true">▤</span>
                   <span><strong>Документ</strong><small>PDF · вся карусель</small></span>
@@ -981,8 +979,8 @@ export default function App() {
                       onChange={e=>patch("ratioHeight",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
                   </div>}
                   <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
-                <button className="btn btn-primary full wizard-next" onClick={goToDesign}
-                  disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
+                  <button className="btn btn-primary full wizard-next" onClick={goToDesign}
+                  disabled={imageBusy || !!exportBusy}>Далее: оформление →</button>
               </div>}
 
           {step === 1 && <div className="section">
@@ -1008,8 +1006,8 @@ export default function App() {
             <div className="wizard-form-actions">
               <button className="btn" onClick={() => goToStep(0)}>← Назад</button>
               <button className="btn btn-primary" onClick={() => void runGeneration()}
-                disabled={busy || imageBusy || !!exportBusy || !canProceed(draft)}>
-                {busy ? "Собираем..." : "Открыть редактор →"}
+                disabled={imageBusy || !!exportBusy || !canProceed(draft)}>
+                Открыть редактор →
               </button>
             </div>
             {!!slides.length && <p className="help">Тексты карточек обновятся, а фотографии и размещение элементов сохранятся.</p>}
@@ -1022,15 +1020,15 @@ export default function App() {
             <div className="preview-header-controls">
               <div className="history-controls" role="group" aria-label="История редактирования">
                 <button type="button" className="history-button" onClick={undo}
-                  disabled={!canUndo || busy || imageBusy || !!exportBusy}
+                  disabled={!canUndo || imageBusy || !!exportBusy}
                   title="Отменить (Ctrl+Z / Cmd+Z)" aria-label="Отменить действие">↶</button>
                 <button type="button" className="history-button" onClick={redo}
-                  disabled={!canRedo || busy || imageBusy || !!exportBusy}
+                  disabled={!canRedo || imageBusy || !!exportBusy}
                   title="Повторить (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
                   aria-label="Повторить действие">↷</button>
               </div>
               {selected && <button type="button" className="btn preview-paste-action"
-                disabled={imageBusy || busy || !!exportBusy}
+                disabled={imageBusy || !!exportBusy}
                 onClick={() => void pasteFromClipboard()}>
                 <span aria-hidden="true">＋</span> Вставить фото
               </button>}

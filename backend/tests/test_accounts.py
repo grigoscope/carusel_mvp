@@ -323,3 +323,27 @@ def test_expired_or_wrong_purpose_tokens_are_rejected(client):
     assert client.post("/api/v1/auth/reset-password",json={
         "token":raw,"password":"New-Password-2026-ok"
     }).status_code == 400
+
+
+def test_duplicate_registration_does_not_reveal_account_existence(client):
+    first = client.post("/api/v1/auth/register",json={
+        "email":"private@example.test","password":PASSWORD
+    })
+    previous_mail_count = len(MAILBOX)
+    duplicate = client.post("/api/v1/auth/register",json={
+        "email":"private@example.test","password":PASSWORD
+    })
+    assert first.status_code == duplicate.status_code == 202
+    assert first.json() == duplicate.json()
+    assert len(MAILBOX) == previous_mail_count
+
+
+def test_accounts_are_not_advertised_without_smtp(client, monkeypatch):
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "sqlite:///dev-accounts.db")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is True
+    monkeypatch.delenv("CARUSEL_SMTP_HOST")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    response = client.post("/api/v1/auth/register",json={
+        "email":"missing-smtp@example.test","password":PASSWORD
+    })
+    assert response.status_code == 503

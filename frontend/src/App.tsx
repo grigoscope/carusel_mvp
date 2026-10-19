@@ -210,6 +210,15 @@ export default function App() {
   }, [active, projectId, step]);
 
   useEffect(() => {
+    if (!textSelected) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setTextSelected(null);
+    };
+    window.addEventListener("keydown",onEscape);
+    return () => window.removeEventListener("keydown",onEscape);
+  }, [textSelected]);
+
+  useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   }, [projectId, step]);
@@ -365,6 +374,7 @@ export default function App() {
         } : slide)
       }));
       setArtworkSelected(true);
+      setTextSelected(null);
       setNotice("Фотография добавлена.");
     } catch {
       setError("Не удалось добавить фотографию.");

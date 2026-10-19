@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newIdeaSlides, insertIdeaCard, removeIdeaCard, composeSlides,
-  validateIdeaSlides } from "../.tmp-tests/ideaComposer.js";
+  validateIdeaSlides, legacyOutlineToCards, reconcileComposedSlides } from "../.tmp-tests/ideaComposer.js";
 
 let next=0;const id=()=>String(++next);
 test("new projects start with editable cover and final card on one screen",()=>{
@@ -76,4 +76,38 @@ test("requested insertion position is bounded and cannot displace cover/finale",
   const atLimit = [start[0], ...full, start[1]];
   assert.equal(atLimit.length, 30);
   assert.equal(insertIdeaCard(atLimit, id, 4), atLimit);
+});
+
+test("old outline with no generated slides is recovered as card sequence",()=>{
+  const cards=legacyOutlineToCards([],"Обложка","Тезис 1\nТезис 2",
+    "Заключение","Призыв",id);
+  assert.deepEqual(cards.map(card=>card.role),["cover","content","content","closing"]);
+  assert.equal(cards[0].title,"Обложка");
+  assert.equal(cards[1].title,"Тезис 1");
+  assert.equal(cards[3].body,"Призыв");
+});
+
+test("reopening editor from cards keeps images, position and font adjustments",()=>{
+  const old=[
+    {id:"a",order:1,role:"cover",eyebrow:"A",title:"Старый заголовок",body:"текст",
+     image:"data:image/png;base64,AAAA",imageScale:1.25,
+     textBlocks:{title:{x:.1,y:.2,width:.6,fontScale:1.8}}},
+    {id:"b",order:2,role:"closing",eyebrow:"B",title:"Итог",body:"Завершение"}
+  ];
+  const cards=old.map(({id,order,role,eyebrow,title,body})=>({id,order,role,eyebrow,title,body}));
+  cards[0].title="Новый заголовок";
+  const restored=reconcileComposedSlides(cards,old);
+  assert.equal(restored[0].title,"Новый заголовок");
+  assert.equal(restored[0].image,old[0].image);
+  assert.equal(restored[0].imageScale,1.25);
+  assert.deepEqual(restored[0].textBlocks,old[0].textBlocks);
+});
+
+test("old single rendered slide can be edited without losing its ID",()=>{
+  const old=[{id:"old-id",order:1,role:"cover",eyebrow:"A",
+    title:"Первая карточка",body:"Текст",image:"data:image/png;base64,AAAA"}];
+  const cards=legacyOutlineToCards(old,"Тема","Тезис","Заключение","Окончание",id);
+  assert.equal(cards.length,2);
+  assert.equal(cards[0].id,"old-id");
+  assert.equal(reconcileComposedSlides(cards,old)[0].image,old[0].image);
 });

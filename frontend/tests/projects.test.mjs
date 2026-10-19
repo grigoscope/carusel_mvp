@@ -82,13 +82,14 @@ test("transparent PNG survives saving and loading without losing alpha format", 
   assert.deepEqual([restored.imageX, restored.imageY, restored.imageScale], [.33, .42, .5]);
 });
 
-test("idea requires topic and meaningful description", () => {
+test("idea depends only on card titles; old free-form source cannot bypass validation", () => {
   const draft = emptyDraft();
-  draft.compositionMode = "outline";
   draft.topic = "Про IT";
   draft.source = "Как проходит мой рабочий день";
+  assert.equal(canProceed(draft), false);
+  draft.ideaSlides[0].title = "Новая обложка";
   assert.equal(canProceed(draft), true);
-  draft.topic = "X";
+  draft.ideaSlides[0].title = "X";
   assert.equal(canProceed(draft), false);
 });
 
@@ -189,17 +190,22 @@ test("new project starts with cover and final; both are persisted safely",()=>{
   assert.equal(stored.ideaSlides[1].body,"Описание");
 });
 
-test("old drafts keep outline mode without losing content",()=>{
+test("old outline drafts migrate into cards, keeping original source text",()=>{
   saved.clear();
   const old=createProject();
-  delete old.draft.compositionMode;
+  old.draft.compositionMode="outline";
   delete old.draft.ideaSlides;
   old.draft.topic="Прежняя тема";
-  old.draft.source="Старые тезисы для генератора";
+  old.draft.source="Первый тезис\nВторой тезис";
   assert.equal(persistProjects([old]),true);
   const updated=readProjects()[0].draft;
-  assert.equal(updated.compositionMode,"outline");
+  assert.equal(updated.compositionMode,"cards");
   assert.equal(updated.topic,"Прежняя тема");
+  assert.equal(updated.source,"Первый тезис\nВторой тезис");
+  assert.deepEqual(updated.ideaSlides.map(card=>card.role),
+    ["cover","content","content","closing"]);
+  assert.deepEqual(updated.ideaSlides.slice(1,3).map(card=>card.title),
+    ["Первый тезис","Второй тезис"]);
   assert.equal(canProceed(updated),true);
 });
 
@@ -225,4 +231,24 @@ test("enlarged images and text survive reload without reverting to old limits",(
   const slide=readProjects()[0].draft.slides[0];
   assert.equal(slide.imageScale,1.05);
   assert.equal(slide.textBlocks.title.fontScale,2.8);
+});
+
+test("old rendered outline projects keep their slide images and become editable cards",()=>{
+  saved.clear();
+  const old=createProject();
+  old.draft.compositionMode="outline";
+  old.draft.topic="Карусель";
+  old.draft.source="Old text";
+  old.draft.slides=[
+    {id:"cover-id",order:1,role:"cover",eyebrow:"A",title:"Старый заголовок",body:"Введение",
+     image:"data:image/png;base64,AAAA",imageMode:"illustration",imageScale:1.1},
+    {id:"final-id",order:2,role:"closing",eyebrow:"B",title:"Финальный слайд",body:"Готово"}
+  ];
+  assert.equal(persistProjects([old]),true);
+  const project=readProjects()[0].draft;
+  assert.deepEqual(project.ideaSlides.map(card=>card.id),["cover-id","final-id"]);
+  assert.equal(project.ideaSlides[0].image,undefined,"avoid duplicating media in planner");
+  assert.equal(project.slides[0].image,"data:image/png;base64,AAAA");
+  assert.equal(project.slides[0].imageScale,1.1);
+  assert.equal(project.compositionMode,"cards");
 });

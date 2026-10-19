@@ -414,10 +414,6 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 @media (max-width: 440px) {
   .wizard-nav { top: 72px; }
   .wizard-steps { justify-content: space-between; }
-  .wizard-form .closing-preview { padding: 23px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .idea-tabs button, .closing-presets button { transition-duration: .01ms; }
 }
 
 

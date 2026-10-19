@@ -327,7 +327,11 @@ export default function App() {
   function updateSelected(field: "title" | "body" | "eyebrow", value: string): void {
     setDraft(old => ({
       ...old,
-      slides: old.slides.map((slide, index) => index === active ? { ...slide, [field]: value } : slide)
+      slides: old.slides.map((slide,index)=>index===active ? {...slide,[field]:value} : slide),
+      ideaSlides: old.compositionMode === "cards"
+        ? old.ideaSlides.map(slide=>slide.id === selected?.id
+          ? {...slide,[field]:value} : slide)
+        : old.ideaSlides
     }), "slide:" + selected?.id + ":" + field);
   }
 
@@ -708,10 +712,16 @@ export default function App() {
     const ordered = next.map((slide,index)=>({...slide,order:index+1}));
     setDraft(old=>({
       ...old,slides:ordered,
-      ideaSlides:old.compositionMode === "cards" ? ordered : old.ideaSlides
+      ideaSlides:old.compositionMode === "cards"
+        ? ordered.map(({image: _image, imageMode: _mode, ...slide}) => slide)
+        : old.ideaSlides
     }));
     setActive(Math.max(0, Math.min(nextActive, next.length - 1)));
   }
+
+  useEffect(() => {
+    if (active >= slides.length && slides.length > 0) setActive(slides.length-1);
+  }, [active,slides.length]);
 
   function move(direction: -1 | 1): void {
     const target = active + direction;

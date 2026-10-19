@@ -705,7 +705,11 @@ export default function App() {
   }, [step, projectId, selected?.id, selected?.image, artworkSelected, premiumOpen]);
 
   function mutateSlides(next: Slide[], nextActive: number): void {
-    patch("slides", next.map((slide, index) => ({ ...slide, order: index + 1 })));
+    const ordered = next.map((slide,index)=>({...slide,order:index+1}));
+    setDraft(old=>({
+      ...old,slides:ordered,
+      ideaSlides:old.compositionMode === "cards" ? ordered : old.ideaSlides
+    }));
     setActive(Math.max(0, Math.min(nextActive, next.length - 1)));
   }
 
@@ -941,7 +945,8 @@ export default function App() {
               ))}
             </div>
           </nav>
-          <div className={"workspace wizard-workspace phase-" + step} key={step}>
+          <div className={"workspace wizard-workspace phase-" + step +
+              (step === 2 ? " editor-wide" : "")} key={step}>
             {step !== 2 && <aside className="panel sidebar wizard-form">
               <div className="wizard-heading">
                 <div className="kicker">ШАГ {step + 1} ИЗ 3</div>
@@ -1159,10 +1164,45 @@ export default function App() {
                       ))}
                     </div>
                   )}
+                  {editingText && selected && selectedTextRect && textSelectionStyle && (
+                    <textarea ref={inlineEditorRef}
+                      className="inline-slide-textarea"
+                      aria-label={"Редактировать " + (editingText === "title" ? "заголовок" : editingText === "body" ? "основной текст" : "надпись")}
+                      style={{
+                        ...textSelectionStyle,
+                        fontSize: `${selectedTextRect.fontSize / dimensions.width * 100}cqw`,
+                        lineHeight: `${selectedTextRect.lineHeight / dimensions.width * 100}cqw`,
+                        fontWeight: selectedTextRect.weight,
+                        color: editingText === "body" ? themes[theme].muted : themes[theme].foreground,
+                        minHeight: `${selectedTextRect.fontSize * 1.8 / dimensions.height * 100}%`
+                      }}
+                      maxLength={editingText === "title" ? 250 : editingText === "body" ? 1100 : 100}
+                      value={selected[editingText]}
+                      onChange={e => updateSelected(editingText,e.target.value)}
+                      onSelect={() => rememberTextSelection(editingText)}
+                      onKeyDown={event => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setEditingText(null);
+                        } else handleTextKey(event,editingText);
+                      }}
+                      onBlur={() => setEditingText(null)}
+                    />
+                  )}
                   {textSelected && selectedTextRect && textSelectionStyle && (
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
                       <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <button type="button" title="Редактировать на слайде"
+                          onMouseDown={e=>e.preventDefault()}
+                          onClick={() => setEditingText(textSelected)}>✎</button>
+                        <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
+                        <button type="button" title="Курсив" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
+                        <button type="button" title="Зачеркнуть" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
                         <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
@@ -1199,60 +1239,27 @@ export default function App() {
               ))}
             </div>
           )}
+          {!!slides.length && (
+            <div className="slide-actions-bar" aria-label="Управление слайдами">
+              <button type="button" className="btn btn-primary" onClick={addEditorSlide}
+                disabled={slides.length >= 30}>＋ Добавить слайд</button>
+              <button type="button" className="btn" onClick={() => move(-1)}
+                disabled={active === 0}>← Сдвинуть</button>
+              <button type="button" className="btn" onClick={() => move(1)}
+                disabled={active === slides.length-1}>Сдвинуть →</button>
+              <button type="button" className="btn" onClick={duplicate}
+                disabled={slides.length >= 30}>Дублировать</button>
+              <button type="button" className="btn btn-danger" onClick={remove}
+                disabled={slides.length <= 1}>Удалить слайд</button>
+            </div>
+          )}
           {(exportBusy || exportProgress) && (
             <div className="export-status" role="status" aria-live="polite">{exportProgress}</div>
           )}
 
         </main>}
 
-        {step === 2 && <aside className="panel inspector">
-          <div className="section-title"><span>03</span> Редактор слайда</div>
-          {selected ? (
-            <>
-              <div className="inspector-badge">{selected.role === "cover" ? "ОБЛОЖКА" :
-                selected.role === "closing" ? "ЗАКЛЮЧЕНИЕ" : "СОДЕРЖАНИЕ"}</div>
-              <div className="markdown-editor-hint">Выдели фрагмент текста ниже и выбери стиль. Текстовые блоки можно двигать прямо на слайде.</div>
-              <div className="markdown-toolbar" aria-label="Форматирование Markdown">
-                <button type="button" title="Жирный (**текст**)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
-                <button type="button" title="Курсив (*текст*)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
-                <button type="button" title="Зачёркнутый (~~текст~~)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
-                <button type="button" title="Моноширинный (`код`)" onMouseDown={e => e.preventDefault()}
-                  onClick={() => formatSelectedMarkdown("`")}><code>{"{ }"}</code></button>
-              </div>
-              <label htmlFor="eyebrow">Надпись над заголовком</label>
-              <textarea id="eyebrow" rows={2} ref={eyebrowRef} maxLength={100} value={selected.eyebrow}
-                onSelect={() => rememberTextSelection("eyebrow")}
-                onKeyDown={event => handleTextKey(event,"eyebrow")}
-                onChange={e => updateSelected("eyebrow", e.target.value)} />
-              <label htmlFor="slideTitle">Заголовок</label>
-              <textarea id="slideTitle" rows={4} ref={titleRef} maxLength={250} value={selected.title}
-                onSelect={() => rememberTextSelection("title")}
-                onKeyDown={event => handleTextKey(event,"title")}
-                onChange={e => updateSelected("title", e.target.value)} />
-              <label htmlFor="slideBody">Основной текст</label>
-              <textarea id="slideBody" rows={8} ref={bodyRef} maxLength={1100} value={selected.body}
-                onSelect={() => rememberTextSelection("body")}
-                onKeyDown={event => handleTextKey(event,"body")}
-                onChange={e => updateSelected("body", e.target.value)} />
-              <div className="inspector-buttons">
-                <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>
-                <button className="btn" onClick={duplicate} disabled={slides.length >= 30}>Копия</button>
-                <button className="btn" onClick={() => move(1)} disabled={active === slides.length - 1} title="Сдвинуть правее">→</button>
-                <button className="btn btn-danger" onClick={remove} disabled={slides.length <= 1}>Удалить</button>
-              </div>
-              <div className="info-block">
-                <strong>Готово к публикации</strong>
-                <p>PNG, ZIP и PDF доступны в меню «Экспорт» наверху.</p>
-                <p>{dimensions.width} × {dimensions.height} px</p>
-              </div>
-            </>
-          ) : (
-            <div className="inspector-empty">Сначала соберите карусель. Здесь появится редактор каждого слайда.</div>
-          )}
-        </aside>}
+
           </div>
         </>
       )}

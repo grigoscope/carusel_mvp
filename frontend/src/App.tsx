@@ -6,9 +6,11 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
+import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
+import { clampTextPlacement } from "./textLayout";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
-import type { Platform, Slide, ThemeName } from "./types";
+import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2;
 const CLOSING_PRESETS = [
@@ -43,6 +45,11 @@ export default function App() {
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [artworkSelected, setArtworkSelected] = useState(false);
+  const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const eyebrowRef = useRef<HTMLTextAreaElement>(null);
+  const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -53,6 +60,10 @@ export default function App() {
     pointerId: number; corner: string; startX: number; startY: number;
     startScale: number; x: number; y: number; width: number; height: number;
   } | null>(null);
+  const textDraggingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
+    offsetX:number; offsetTop:number; textHeight:number} | null>(null);
+  const textResizingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
+    corner:string; startX:number; startY:number; rect:TextBlockRect} | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
   const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
   const selected = slides[active];
@@ -68,6 +79,18 @@ export default function App() {
     top: (picture.y / dimensions.height * 100) + "%",
     width: (picture.width / dimensions.width * 100) + "%",
     height: (picture.height / dimensions.height * 100) + "%"
+  } : undefined;
+  const canvasContext = previewRef.current?.getContext("2d");
+  const textLayout = selected && canvasContext
+    ? computeSlideTextLayout(canvasContext, selected, dimensions.width,
+        dimensions.height, picture ?? undefined)
+    : null;
+  const selectedTextRect = textSelected ? textLayout?.[textSelected] : null;
+  const textSelectionStyle = selectedTextRect ? {
+    left: `${selectedTextRect.x / dimensions.width * 100}%`,
+    top: `${selectedTextRect.top / dimensions.height * 100}%`,
+    width: `${selectedTextRect.width / dimensions.width * 100}%`,
+    height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
   // Every project maintains its own draft, including per-slide images and theme.
@@ -183,6 +206,7 @@ export default function App() {
 
   useEffect(() => {
     setArtworkSelected(false);
+    setTextSelected(null);
   }, [active, projectId, step]);
 
   useEffect(() => {

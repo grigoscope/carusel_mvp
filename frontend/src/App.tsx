@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, illustrationBounds, initialImagePlacement, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
@@ -299,7 +299,7 @@ export default function App() {
     });
   }
 
-  function handleTextKey(event: React.KeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
+  function handleTextKey(event: ReactKeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
       const marker = event.key.toLowerCase() === "b" ? "**"
         : event.key.toLowerCase() === "i" ? "*" : null;
@@ -417,41 +417,68 @@ export default function App() {
   }
 
   function startPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
-    if (!selected?.image || selected.imageMode === "background" || !loadedArtworkRef.current) return;
+    if (!selected) return;
     const point = pointerLocation(event);
-    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-    if (point.x < bounds.x || point.x > bounds.x + bounds.width ||
-        point.y < bounds.y || point.y > bounds.y + bounds.height) {
+    if (selected.image && selected.imageMode !== "background" && loadedArtworkRef.current) {
+      const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
+      if (point.x >= bounds.x && point.x <= bounds.x + bounds.width &&
+          point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
+        setArtworkSelected(true);
+        setTextSelected(null);
+        draggingRef.current = {
+          pointerId:event.pointerId,offsetX:point.x-bounds.x,offsetY:point.y-bounds.y
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+    }
+    const field = (["title","body","eyebrow"] as const).find(key => {
+      const rect=textLayout?.[key];
+      return rect && point.x>=rect.x-10 && point.x<=rect.x+rect.width+10 &&
+        point.y>=rect.top-10 && point.y<=rect.top+rect.height+10;
+    });
+    if (field && textLayout) {
+      setTextSelected(field);
       setArtworkSelected(false);
+      const rect=textLayout[field];
+      textDraggingRef.current={
+        pointerId:event.pointerId,slideId:selected.id,key:field,
+        offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
       return;
     }
-    setArtworkSelected(true);
-    draggingRef.current = {
-      pointerId: event.pointerId,
-      offsetX: point.x - bounds.x,
-      offsetY: point.y - bounds.y
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    setTextSelected(null);
+    setArtworkSelected(false);
   }
 
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
-    const drag = draggingRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !selected || !loadedArtworkRef.current) return;
-    const point = pointerLocation(event);
-    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-    const x = Math.max(0, Math.min(dimensions.width - bounds.width, point.x - drag.offsetX));
-    const y = Math.max(0, Math.min(dimensions.height - bounds.height, point.y - drag.offsetY));
-    setDraft(old => ({
-      ...old,
-      slides: old.slides.map(slide => slide.id === selected.id
-        ? { ...slide, imageX: x / dimensions.width, imageY: y / dimensions.height } : slide)
-    }));
+    const pictureDrag = draggingRef.current;
+    if (pictureDrag && pictureDrag.pointerId === event.pointerId && selected && loadedArtworkRef.current) {
+      const point=pointerLocation(event);
+      const bounds=illustrationBounds(selected,dimensions.width,dimensions.height,loadedArtworkRef.current);
+      const x=Math.max(0,Math.min(dimensions.width-bounds.width,point.x-pictureDrag.offsetX));
+      const y=Math.max(0,Math.min(dimensions.height-bounds.height,point.y-pictureDrag.offsetY));
+      setDraft(old => ({...old,slides:old.slides.map(slide=>slide.id===selected.id
+        ? {...slide,imageX:x/dimensions.width,imageY:y/dimensions.height} : slide)}));
+      return;
+    }
+    const textDrag=textDraggingRef.current;
+    if (!textDrag || textDrag.pointerId !== event.pointerId || !selected || !textLayout) return;
+    const point=pointerLocation(event);
+    const current=selected.textBlocks?.[textDrag.key] ?? placementForRect(textLayout[textDrag.key]);
+    changeTextPlacement(textDrag.key,{
+      ...current,
+      x:(point.x-textDrag.offsetX)/dimensions.width,
+      y:(point.y-textDrag.offsetTop+textDrag.textHeight)/dimensions.height
+    },textDrag.slideId);
   }
 
   function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
-    if (draggingRef.current?.pointerId !== event.pointerId) return;
-    draggingRef.current = null;
+    if (draggingRef.current?.pointerId === event.pointerId) draggingRef.current=null;
+    if (textDraggingRef.current?.pointerId === event.pointerId) textDraggingRef.current=null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

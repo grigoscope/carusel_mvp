@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, illustrationBounds, initialImagePlacement, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
@@ -6,9 +6,11 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
+import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
+import { clampTextPlacement } from "./textLayout";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
-import type { Platform, Slide, ThemeName } from "./types";
+import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2;
 const CLOSING_PRESETS = [
@@ -43,6 +45,11 @@ export default function App() {
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [artworkSelected, setArtworkSelected] = useState(false);
+  const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const eyebrowRef = useRef<HTMLTextAreaElement>(null);
+  const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -53,6 +60,10 @@ export default function App() {
     pointerId: number; corner: string; startX: number; startY: number;
     startScale: number; x: number; y: number; width: number; height: number;
   } | null>(null);
+  const textDraggingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
+    offsetX:number; offsetTop:number; textHeight:number} | null>(null);
+  const textResizingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
+    corner:string; startX:number; startY:number; rect:TextBlockRect} | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
   const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody } = draft;
   const selected = slides[active];
@@ -68,6 +79,18 @@ export default function App() {
     top: (picture.y / dimensions.height * 100) + "%",
     width: (picture.width / dimensions.width * 100) + "%",
     height: (picture.height / dimensions.height * 100) + "%"
+  } : undefined;
+  const canvasContext = previewRef.current?.getContext("2d");
+  const textLayout = selected && canvasContext
+    ? computeSlideTextLayout(canvasContext, selected, dimensions.width,
+        dimensions.height, picture ?? undefined)
+    : null;
+  const selectedTextRect = textSelected ? textLayout?.[textSelected] : null;
+  const textSelectionStyle = selectedTextRect ? {
+    left: `${selectedTextRect.x / dimensions.width * 100}%`,
+    top: `${selectedTextRect.top / dimensions.height * 100}%`,
+    width: `${selectedTextRect.width / dimensions.width * 100}%`,
+    height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
   // Every project maintains its own draft, including per-slide images and theme.
@@ -183,7 +206,18 @@ export default function App() {
 
   useEffect(() => {
     setArtworkSelected(false);
+    setTextSelected(null);
+    selectedTextRange.current = null;
   }, [active, projectId, step]);
+
+  useEffect(() => {
+    if (!textSelected) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setTextSelected(null);
+    };
+    window.addEventListener("keydown",onEscape);
+    return () => window.removeEventListener("keydown",onEscape);
+  }, [textSelected]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -237,6 +271,85 @@ export default function App() {
     }));
   }
 
+  function textField(key: TextBlockKey): HTMLTextAreaElement | null {
+    return key === "title" ? titleRef.current : key === "body" ? bodyRef.current : eyebrowRef.current;
+  }
+
+  function rememberTextSelection(key: TextBlockKey): void {
+    const field = textField(key);
+    if (!field) return;
+    selectedTextRange.current = {key, start: field.selectionStart, end: field.selectionEnd};
+    setTextSelected(key);
+    setArtworkSelected(false);
+  }
+
+  function formatSelectedMarkdown(marker: string): void {
+    if (!selected) return;
+    const range = selectedTextRange.current;
+    if (!range || range.start === range.end) {
+      setNotice("Выдели фрагмент текста в поле справа, затем нажми кнопку форматирования.");
+      return;
+    }
+    const field = textField(range.key);
+    const source = selected[range.key];
+    const inside = source.slice(range.start,range.end);
+    const updated = source.slice(0,range.start) + marker + inside + marker + source.slice(range.end);
+    const max = range.key === "title" ? 250 : range.key === "body" ? 1100 : 100;
+    if (updated.length > max) {
+      setNotice("Для этого поля достигнут лимит символов.");
+      return;
+    }
+    updateSelected(range.key,updated);
+    selectedTextRange.current = {
+      key:range.key,start:range.start+marker.length,end:range.end+marker.length
+    };
+    window.requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(range.start+marker.length,range.end+marker.length);
+    });
+  }
+
+  function handleTextKey(event: ReactKeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      const marker = event.key.toLowerCase() === "b" ? "**"
+        : event.key.toLowerCase() === "i" ? "*" : null;
+      if (marker) {
+        event.preventDefault();
+        rememberTextSelection(key);
+        formatSelectedMarkdown(marker);
+      }
+    }
+  }
+
+  function placementForRect(rect: TextBlockRect): TextBlockPlacement {
+    return clampTextPlacement({
+      x:rect.x/dimensions.width, y:rect.baseline/dimensions.height,
+      width:rect.width/dimensions.width, fontScale:rect.fontScale
+    });
+  }
+
+  function changeTextPlacement(key: TextBlockKey, placement: TextBlockPlacement, slideId: string): void {
+    const safe = clampTextPlacement(placement);
+    setDraft(old => ({...old,slides:old.slides.map(slide =>
+      slide.id === slideId ? {...slide,textBlocks:{...slide.textBlocks,[key]:safe}} : slide)}));
+  }
+
+  function changeTextFont(key: TextBlockKey, delta: number): void {
+    if (!selected || !textLayout) return;
+    const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
+    changeTextPlacement(key,{...current,fontScale:Math.max(.55,Math.min(1.7,current.fontScale+delta))},selected.id);
+  }
+
+  function resetTextPosition(key: TextBlockKey): void {
+    if (!selected) return;
+    setDraft(old => ({...old,slides:old.slides.map(slide => {
+      if (slide.id !== selected.id) return slide;
+      const next={...slide.textBlocks};
+      delete next[key];
+      return {...slide,textBlocks:next};
+    })}));
+  }
+
   async function insertImage(file: File, targetId: string): Promise<void> {
     if (imageBusy || busy || exportBusy) return;
     setImageBusy(true);
@@ -262,6 +375,7 @@ export default function App() {
         } : slide)
       }));
       setArtworkSelected(true);
+      setTextSelected(null);
       setNotice("Фотография добавлена.");
     } catch {
       setError("Не удалось добавить фотографию.");
@@ -314,41 +428,69 @@ export default function App() {
   }
 
   function startPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
-    if (!selected?.image || selected.imageMode === "background" || !loadedArtworkRef.current) return;
+    if (!selected) return;
     const point = pointerLocation(event);
-    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-    if (point.x < bounds.x || point.x > bounds.x + bounds.width ||
-        point.y < bounds.y || point.y > bounds.y + bounds.height) {
+    if (selected.image && selected.imageMode !== "background" && loadedArtworkRef.current) {
+      const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
+      if (point.x >= bounds.x && point.x <= bounds.x + bounds.width &&
+          point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
+        setArtworkSelected(true);
+        setTextSelected(null);
+        draggingRef.current = {
+          pointerId:event.pointerId,offsetX:point.x-bounds.x,offsetY:point.y-bounds.y
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+    }
+    const field = (["title","body","eyebrow"] as const).find(key => {
+      const rect=textLayout?.[key];
+      return rect && point.x>=rect.x-10 && point.x<=rect.x+rect.width+10 &&
+        point.y>=rect.top-10 && point.y<=rect.top+rect.height+10;
+    });
+    if (field && textLayout) {
+      selectedTextRange.current = null;
+      setTextSelected(field);
       setArtworkSelected(false);
+      const rect=textLayout[field];
+      textDraggingRef.current={
+        pointerId:event.pointerId,slideId:selected.id,key:field,
+        offsetX:point.x-rect.x,offsetTop:point.y-rect.top,textHeight:rect.fontSize*.85
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
       return;
     }
-    setArtworkSelected(true);
-    draggingRef.current = {
-      pointerId: event.pointerId,
-      offsetX: point.x - bounds.x,
-      offsetY: point.y - bounds.y
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    setTextSelected(null);
+    setArtworkSelected(false);
   }
 
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
-    const drag = draggingRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !selected || !loadedArtworkRef.current) return;
-    const point = pointerLocation(event);
-    const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-    const x = Math.max(0, Math.min(dimensions.width - bounds.width, point.x - drag.offsetX));
-    const y = Math.max(0, Math.min(dimensions.height - bounds.height, point.y - drag.offsetY));
-    setDraft(old => ({
-      ...old,
-      slides: old.slides.map(slide => slide.id === selected.id
-        ? { ...slide, imageX: x / dimensions.width, imageY: y / dimensions.height } : slide)
-    }));
+    const pictureDrag = draggingRef.current;
+    if (pictureDrag && pictureDrag.pointerId === event.pointerId && selected && loadedArtworkRef.current) {
+      const point=pointerLocation(event);
+      const bounds=illustrationBounds(selected,dimensions.width,dimensions.height,loadedArtworkRef.current);
+      const x=Math.max(0,Math.min(dimensions.width-bounds.width,point.x-pictureDrag.offsetX));
+      const y=Math.max(0,Math.min(dimensions.height-bounds.height,point.y-pictureDrag.offsetY));
+      setDraft(old => ({...old,slides:old.slides.map(slide=>slide.id===selected.id
+        ? {...slide,imageX:x/dimensions.width,imageY:y/dimensions.height} : slide)}));
+      return;
+    }
+    const textDrag=textDraggingRef.current;
+    if (!textDrag || textDrag.pointerId !== event.pointerId || !selected || !textLayout) return;
+    const point=pointerLocation(event);
+    const current=selected.textBlocks?.[textDrag.key] ?? placementForRect(textLayout[textDrag.key]);
+    changeTextPlacement(textDrag.key,{
+      ...current,
+      x:(point.x-textDrag.offsetX)/dimensions.width,
+      y:(point.y-textDrag.offsetTop+textDrag.textHeight)/dimensions.height
+    },textDrag.slideId);
   }
 
   function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
-    if (draggingRef.current?.pointerId !== event.pointerId) return;
-    draggingRef.current = null;
+    if (draggingRef.current?.pointerId === event.pointerId) draggingRef.current=null;
+    if (textDraggingRef.current?.pointerId === event.pointerId) textDraggingRef.current=null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -404,6 +546,46 @@ export default function App() {
   function endResize(event: ReactPointerEvent<HTMLButtonElement>): void {
     if (resizingRef.current?.pointerId !== event.pointerId) return;
     resizingRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function startTextResize(event: ReactPointerEvent<HTMLButtonElement>, corner: string): void {
+    if (!selected || !selectedTextRect || !textSelected) return;
+    event.stopPropagation();
+    event.preventDefault();
+    textResizingRef.current={
+      pointerId:event.pointerId,slideId:selected.id,key:textSelected,
+      corner,startX:event.clientX,startY:event.clientY,rect:selectedTextRect
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function resizeText(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const drag=textResizingRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    const bounds=previewRef.current?.getBoundingClientRect();
+    if (!bounds?.width || !bounds.height) return;
+    const dx=(event.clientX-drag.startX)*dimensions.width/bounds.width;
+    const dy=(event.clientY-drag.startY)*dimensions.height/bounds.height;
+    const right=drag.corner.includes("right");
+    const bottom=drag.corner.includes("bottom");
+    const width=Math.max(165,Math.min(dimensions.width*.92,
+      drag.rect.width+(right?dx:-dx)));
+    const fontScale=Math.max(.55,Math.min(1.7,
+      drag.rect.fontScale+(bottom?dy:-dy)/Math.max(160,drag.rect.height)*.24));
+    const x=right?drag.rect.x:drag.rect.x+drag.rect.width-width;
+    changeTextPlacement(drag.key,{
+      x:x/dimensions.width,y:drag.rect.baseline/dimensions.height,
+      width:width/dimensions.width,fontScale
+    },drag.slideId);
+  }
+
+  function endTextResize(event: ReactPointerEvent<HTMLButtonElement>): void {
+    if (textResizingRef.current?.pointerId !== event.pointerId) return;
+    textResizingRef.current=null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -837,6 +1019,23 @@ export default function App() {
                       ))}
                     </div>
                   )}
+                  {textSelected && selectedTextRect && textSelectionStyle && (
+                    <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
+                      <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
+                        <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
+                        <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
+                        <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
+                      </div>
+                      {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
+                        <button key={corner} type="button" className={`text-resize-handle handle-${corner}`}
+                          aria-label={"Изменить размер блока: " + corner}
+                          onPointerDown={event => startTextResize(event,corner)}
+                          onPointerMove={resizeText}
+                          onPointerUp={endTextResize} onPointerCancel={endTextResize} />
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
                   onClick={() => setActive(i => i + 1)}>›</button>
@@ -872,14 +1071,31 @@ export default function App() {
             <>
               <div className="inspector-badge">{selected.role === "cover" ? "ОБЛОЖКА" :
                 selected.role === "closing" ? "ЗАКЛЮЧЕНИЕ" : "СОДЕРЖАНИЕ"}</div>
+              <div className="markdown-editor-hint">Выдели фрагмент текста ниже и выбери стиль. Текстовые блоки можно двигать прямо на слайде.</div>
+              <div className="markdown-toolbar" aria-label="Форматирование Markdown">
+                <button type="button" title="Жирный (**текст**)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
+                <button type="button" title="Курсив (*текст*)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
+                <button type="button" title="Зачёркнутый (~~текст~~)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
+                <button type="button" title="Моноширинный (`код`)" onMouseDown={e => e.preventDefault()}
+                  onClick={() => formatSelectedMarkdown("`")}><code>{"{ }"}</code></button>
+              </div>
               <label htmlFor="eyebrow">Надпись над заголовком</label>
-              <input id="eyebrow" maxLength={100} value={selected.eyebrow}
+              <textarea id="eyebrow" rows={2} ref={eyebrowRef} maxLength={100} value={selected.eyebrow}
+                onSelect={() => rememberTextSelection("eyebrow")}
+                onKeyDown={event => handleTextKey(event,"eyebrow")}
                 onChange={e => updateSelected("eyebrow", e.target.value)} />
               <label htmlFor="slideTitle">Заголовок</label>
-              <textarea id="slideTitle" rows={4} maxLength={250} value={selected.title}
+              <textarea id="slideTitle" rows={4} ref={titleRef} maxLength={250} value={selected.title}
+                onSelect={() => rememberTextSelection("title")}
+                onKeyDown={event => handleTextKey(event,"title")}
                 onChange={e => updateSelected("title", e.target.value)} />
               <label htmlFor="slideBody">Основной текст</label>
-              <textarea id="slideBody" rows={8} maxLength={1100} value={selected.body}
+              <textarea id="slideBody" rows={8} ref={bodyRef} maxLength={1100} value={selected.body}
+                onSelect={() => rememberTextSelection("body")}
+                onKeyDown={event => handleTextKey(event,"body")}
                 onChange={e => updateSelected("body", e.target.value)} />
               <div className="inspector-buttons">
                 <button className="btn" onClick={() => move(-1)} disabled={active === 0} title="Сдвинуть левее">←</button>

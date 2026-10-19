@@ -1,0 +1,149 @@
+/** Minimal safe, deterministic inline Markdown for Canvas slides.
+ * No HTML interpretation, URLs or network calls. Supports emphasis, code,
+ * strike-through and nested formatting (e.g. **bold *italic***).
+ */
+export interface RichSpan {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  code: boolean;
+}
+export type RichMeasureContext = Pick<CanvasRenderingContext2D, "measureText" | "font">;
+const emptyStyle = {bold:false, italic:false, strike:false, code:false};
+
+export function parseInlineMarkdown(value: string): RichSpan[] {
+  const spans: RichSpan[] = [];
+  const style = {...emptyStyle};
+  const opened: Partial<Record<"bold" | "italic" | "strike" | "code",string>> = {};
+  let buffer = "";
+  const flush = () => {
+    if (buffer) spans.push({text:buffer,...style});
+    buffer = "";
+  };
+  for (let i=0; i<value.length;) {
+    if (value[i] === "\\" && i+1 < value.length && "*_~`\\".includes(value[i+1])) {
+      buffer += value[i+1]; i+=2; continue;
+    }
+    let found=false;
+    for (const [mark, field] of [
+      ["**","bold"],["__","bold"],["~~","strike"],
+      ["*","italic"],["_","italic"],["`","code"]
+    ] as const) {
+      if (!value.startsWith(mark,i)) continue;
+      if (opened[field] === mark) {
+        flush();
+        style[field] = false;
+        delete opened[field];
+        i += mark.length;
+        found = true;
+        break;
+      }
+      if (!opened[field] && value.indexOf(mark,i+mark.length)>=0) {
+        flush();
+        style[field] = true;
+        opened[field] = mark;
+        i += mark.length;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {buffer+=value[i];i++;}
+  }
+  flush();
+  return spans;
+}
+
+export function fontForSpan(size: number, weight: number, span: RichSpan): string {
+  const bold = span.bold || weight >= 650;
+  return `${span.italic ? "italic " : ""}${bold ? 800 : weight} ${size}px ${span.code ? "monospace" : "Arial, sans-serif"}`;
+}
+
+export interface RichLine { spans: RichSpan[]; width: number; }
+
+function richTokens(source: string): RichSpan[] {
+  const tokens: RichSpan[] = [];
+  for (const span of parseInlineMarkdown(source)) {
+    for (const part of span.text.split(/(\n|[ \t]+)/)) {
+      if (part) tokens.push({...span,text:part});
+    }
+  }
+  return tokens;
+}
+
+export function measureRichLines(
+  ctx: RichMeasureContext,
+  source: string,
+  maxWidth: number,
+  fontSize: number,
+  weight = 400
+): RichLine[] {
+  const lines: RichLine[] = [];
+  let line: RichSpan[] = [];
+  let width = 0;
+  const pushLine = () => {lines.push({spans:line,width});line=[];width=0;};
+  const measure = (token: RichSpan): number => {
+    ctx.font=fontForSpan(fontSize,weight,token);
+    return ctx.measureText(token.text).width;
+  };
+  const put = (token: RichSpan, chunkWidth: number) => {
+    line.push(token);width+=chunkWidth;
+  };
+  for (const token of richTokens(source)) {
+    if (token.text==="\n") {pushLine();continue;}
+    if (/^[ \t]+$/.test(token.text) && !line.length) continue;
+    const tokenWidth=measure(token);
+    if (line.length && width+tokenWidth>maxWidth) {
+      pushLine();
+      if (/^[ \t]+$/.test(token.text)) continue;
+    }
+    if (tokenWidth <= maxWidth) {
+      put(token,tokenWidth);
+      continue;
+    }
+    for (const char of Array.from(token.text)) {
+      const next={...token,text:char};
+      const charWidth=measure(next);
+      if (line.length && width+charWidth>maxWidth) pushLine();
+      put(next,charWidth);
+    }
+  }
+  if (line.length || !lines.length) pushLine();
+  return lines;
+}
+
+export function drawRichText(
+  ctx: CanvasRenderingContext2D,
+  source: string,
+  x: number,
+  baseline: number,
+  width: number,
+  fontSize: number,
+  lineHeight: number,
+  maxLines: number,
+  weight = 400
+): { endY:number; lines:number } {
+  const all=measureRichLines(ctx,source,width,fontSize,weight);
+  const drawn=all.slice(0,Math.max(1,maxLines));
+  drawn.forEach((line,index)=>{
+    let left=x;
+    for (const span of line.spans) {
+      ctx.font=fontForSpan(fontSize,weight,span);
+      ctx.fillText(span.text,left,baseline+index*lineHeight);
+      const spanWidth=ctx.measureText(span.text).width;
+      if (span.strike) {
+        ctx.beginPath();
+        ctx.moveTo(left,baseline+index*lineHeight-fontSize*.34);
+        ctx.lineTo(left+spanWidth,baseline+index*lineHeight-fontSize*.34);
+        ctx.stroke();
+      }
+      left+=spanWidth;
+    }
+    if (index===drawn.length-1 && all.length>drawn.length) {
+      ctx.font=fontForSpan(fontSize,weight,{text:"…",...emptyStyle});
+      const ellipsis=ctx.measureText("…").width;
+      ctx.fillText("…",Math.min(left,x+width-ellipsis),baseline+index*lineHeight);
+    }
+  });
+  return {endY:baseline+drawn.length*lineHeight,lines:drawn.length};
+}

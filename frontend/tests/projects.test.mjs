@@ -139,3 +139,34 @@ test("quota errors are surfaced, not silently treated as successful storage", ()
   try { assert.equal(persistProjects([createProject()]), false); }
   finally { globalThis.localStorage = original; }
 });
+
+test("per-slide Markdown and moved text blocks survive local persistence",()=>{
+  saved.clear();
+  const project=createProject();
+  project.draft.slides=[{
+    id:"text-1",order:1,role:"cover",eyebrow:"TITLE",
+    title:"Hello **world**",body:"This is *italic* and ~~removed~~",
+    textBlocks:{
+      title:{x:.13,y:.45,width:.51,fontScale:1.3},
+      body:{x:.29,y:.72,width:.32,fontScale:.7}
+    }
+  }];
+  assert.equal(persistProjects([project]),true);
+  const restored=readProjects()[0].draft.slides[0];
+  assert.equal(restored.title,"Hello **world**");
+  assert.equal(restored.body,"This is *italic* and ~~removed~~");
+  assert.deepEqual(restored.textBlocks.title,{x:.13,y:.45,width:.51,fontScale:1.3});
+  assert.deepEqual(restored.textBlocks.body,{x:.29,y:.72,width:.32,fontScale:.7});
+});
+
+test("stored text positions and font size are sanitized",()=>{
+  const draft=sanitizeDraft({slides:[{
+    id:"text-invalid",order:1,role:"cover",eyebrow:"E",title:"T",body:"B",
+    textBlocks:{
+      title:{x:-99,y:999,width:5,fontScale:500},
+      body:{x:Infinity,y:-8,width:-4,fontScale:0}
+    }
+  }]});
+  assert.deepEqual(draft.slides[0].textBlocks.title,{x:0,y:.94,width:.92,fontScale:1.7});
+  assert.deepEqual(draft.slides[0].textBlocks.body,{x:.08,y:.03,width:.16,fontScale:.55});
+});

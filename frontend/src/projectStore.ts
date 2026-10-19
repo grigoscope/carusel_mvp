@@ -1,5 +1,5 @@
 import type { Language, Platform, Slide, ThemeName } from "./types";
-import { newIdeaSlides, validateIdeaSlides } from "./ideaComposer.js";
+import { newIdeaSlides, validateIdeaSlides, legacyOutlineToCards } from "./ideaComposer.js";
 import { IMAGE_SCALE_MIN, IMAGE_SCALE_MAX, TEXT_FONT_MIN, TEXT_FONT_MAX } from "./editorSizing.js";
 
 export interface Draft {
@@ -15,7 +15,8 @@ export interface Draft {
   theme: ThemeName;
   handle: string;
   slides: Slide[];
-  compositionMode: "cards" | "outline";
+  /** Kept as a fixed value to read/write legacy local projects safely. */
+  compositionMode: "cards";
   ideaSlides: Slide[];
 }
 
@@ -121,9 +122,11 @@ export function sanitizeDraft(value: unknown): Draft {
     closingBody: typeof value.closingBody === "string" ? value.closingBody.slice(0, 1100) : base.closingBody,
     theme: THEMES.includes(value.theme as ThemeName) ? value.theme as ThemeName : base.theme,
     handle: typeof value.handle === "string" ? value.handle.slice(0, 50) : base.handle,
-    // Keep legacy outline projects in the old flow; new projects start with cards.
-    compositionMode: value.compositionMode === "cards" ? "cards" : "outline",
-    ideaSlides: Array.isArray(value.ideaSlides) && value.ideaSlides.length >= 2
+    // UI has one authoring flow now. Older outline data is converted into
+    // editable cards without discarding the actual completed slides or media.
+    compositionMode: "cards",
+    ideaSlides: value.compositionMode === "cards" &&
+      Array.isArray(value.ideaSlides) && value.ideaSlides.length >= 2
       ? value.ideaSlides.slice(0,30).filter((item): item is Record<string,unknown> =>
           isObject(item) && typeof item.id === "string" &&
           typeof item.title === "string" && typeof item.body === "string" &&
@@ -135,7 +138,14 @@ export function sanitizeDraft(value: unknown): Draft {
           body:String(item.body).slice(0,1100),
           eyebrow:String(item.eyebrow).slice(0,100)
         }))
-      : base.ideaSlides,
+      : legacyOutlineToCards(
+          slides,
+          typeof value.topic === "string" ? value.topic : "",
+          typeof value.source === "string" ? value.source : "",
+          typeof value.closingTitle === "string" ? value.closingTitle : base.closingTitle,
+          typeof value.closingBody === "string" ? value.closingBody : base.closingBody,
+          createLocalId
+        ),
     slides
   };
 }
@@ -221,7 +231,5 @@ export function persistProjects(projects: LocalProject[]): boolean {
 }
 
 export function canProceed(draft: Draft): boolean {
-  return draft.compositionMode === "cards"
-    ? validateIdeaSlides(draft.ideaSlides)
-    : draft.topic.trim().length >= 3 && draft.source.trim().length >= 10;
+  return validateIdeaSlides(draft.ideaSlides);
 }

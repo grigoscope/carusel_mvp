@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { generateCarousel } from "./api";
 import { canvasDimensions, drawSlide, illustrationBounds, initialImagePlacement, themes } from "./canvas";
 import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
@@ -11,19 +10,12 @@ import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { composeSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
+import { reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2;
-const CLOSING_PRESETS = [
-  { label: "Сохранить", title: "Сохраните, чтобы не потерять", body: "Возвращайтесь к этим советам, когда они понадобятся." },
-  { label: "Вопрос аудитории", title: "А как поступаете вы?", body: "Расскажите о своём опыте в комментариях." },
-  { label: "Подписка", title: "Продолжим в следующем посте?", body: "Подпишитесь, чтобы не пропустить продолжение." },
-  { label: "Свой вариант", title: "", body: "" }
-] as const;
-
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -39,14 +31,12 @@ export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
-  const [ideaTab, setIdeaTab] = useState<"content" | "closing">("content");
   const {
     draft, setDraft, resetDraft, undo, redo, beginGesture, endGesture,
     canUndo, canRedo
   } = useDraftHistory(emptyDraft());
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
@@ -71,7 +61,7 @@ export default function App() {
   const textResizingRef = useRef<{pointerId:number; slideId:string; key:TextBlockKey;
     corner:string; startX:number; startY:number; rect:TextBlockRect} | null>(null);
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
-  const { slides, topic, source, platform, theme, handle, ratioWidth, ratioHeight, closingTitle, closingBody, compositionMode, ideaSlides } = draft;
+  const { slides, topic, platform, theme, handle, ratioWidth, ratioHeight, ideaSlides } = draft;
   const selected = slides[active];
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
   const displayRatio = dimensions.width / dimensions.height;
@@ -165,7 +155,6 @@ export default function App() {
     setProjectId(project.id);
     setActive(0);
     setStep(project.draft.slides.length ? 2 : 0);
-    setIdeaTab("content");
     setError("");
     setNotice("");
     closeExportMenu();
@@ -186,7 +175,6 @@ export default function App() {
     setProjectId(null);
     resetDraft(emptyDraft());
     setStep(0);
-    setIdeaTab("content");
     setError("");
     setNotice("");
     closeExportMenu();
@@ -222,7 +210,7 @@ export default function App() {
 
   function goToDesign(): void {
     if (!canProceed(draft)) {
-      setError(compositionMode === "cards" ? "Заполни заголовки всех карточек." : "Заполни тему и тезисы.");
+      setError("Заполни заголовки всех карточек.");
       return;
     }
     setError("");
@@ -323,8 +311,7 @@ export default function App() {
   };
 
   function patch<K extends keyof Draft>(key: K, value: Draft[K]): void {
-    const typingKey = (["topic","source","closingTitle","closingBody","handle"] as const)
-      .includes(key as "topic") ? String(key) : undefined;
+    const typingKey = key === "handle" ? "handle" : undefined;
     setDraft(old => ({ ...old, [key]: value }), typingKey);
   }
 
@@ -332,10 +319,8 @@ export default function App() {
     setDraft(old => ({
       ...old,
       slides: old.slides.map((slide,index)=>index===active ? {...slide,[field]:value} : slide),
-      ideaSlides: old.compositionMode === "cards"
-        ? old.ideaSlides.map(slide=>slide.id === selected?.id
-          ? {...slide,[field]:value} : slide)
-        : old.ideaSlides
+      ideaSlides: old.ideaSlides.map(slide=>slide.id === selected?.id
+        ? {...slide,[field]:value} : slide)
     }), "slide:" + selected?.id + ":" + field);
   }
 
@@ -419,7 +404,7 @@ export default function App() {
   }
 
   async function insertImage(file: File, targetId: string): Promise<void> {
-    if (imageBusy || busy || exportBusy) return;
+    if (imageBusy || exportBusy) return;
     setImageBusy(true);
     setError("");
     try {
@@ -485,7 +470,7 @@ export default function App() {
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [step, projectId, selected?.id, imageBusy, busy, exportBusy, draft.slides]);
+  }, [step, projectId, selected?.id, imageBusy, exportBusy, draft.slides]);
 
   function pointerLocation(event: ReactPointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -719,9 +704,7 @@ export default function App() {
     const ordered = next.map((slide,index)=>({...slide,order:index+1}));
     setDraft(old=>({
       ...old,slides:ordered,
-      ideaSlides:old.compositionMode === "cards"
-        ? ordered.map(slide=>({...slide,image:undefined,imageMode:undefined}))
-        : old.ideaSlides
+      ideaSlides: ordered.map(slide=>({...slide,image:undefined,imageMode:undefined}))
     }));
     setActive(Math.max(0, Math.min(nextActive, next.length - 1)));
   }
@@ -750,38 +733,22 @@ export default function App() {
     mutateSlides(slides.filter((_, i) => i !== active), active === 0 ? 0 : active - 1);
   }
 
-  async function runGeneration(): Promise<void> {
-    if (exportBusy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
+  function runGeneration(): void {
+    if (exportBusy || !canProceed(draft)) return;
     try {
-      if (compositionMode === "cards") {
-        const prepared = composeSlides(ideaSlides);
-        setDraft(old=>({...old,topic:prepared[0].title,slides:prepared}));
-        setActive(0);
-        setStep(2);
-        setNotice("Карточки готовы. Нажми на текст прямо на слайде для редактирования.");
-        return;
-      }
-      const points = source.split(/\r?\n/).filter(line => line.trim()).length;
-      const response = await generateCarousel({
-        topic, source_text: source, slide_count: Math.min(12, Math.max(3, points + 2)),
-        platform, language: "ru", closing_title: closingTitle.trim(), closing_body: closingBody.trim()
-      });
-      setDraft(old => ({ ...old, slides: response.slides }));
+      const prepared = reconcileComposedSlides(ideaSlides, slides);
+      setDraft(old => ({ ...old, topic: prepared[0].title, slides: prepared }));
       setActive(0);
       setStep(2);
-      setNotice(response.warnings.join(" ") || "Карусель собрана. Теперь можно править карточки справа.");
+      setNotice("Карточки готовы. Редактируй текст прямо на слайде.");
+      setError("");
     } catch {
-      setError("Не удалось создать карусель. Попробуй ещё раз.");
-    } finally {
-      setBusy(false);
+      setError("Проверь заголовки карточек и попробуй снова.");
     }
   }
 
   async function exportPng(): Promise<void> {
-    if (!selected || exportBusy || busy) return;
+    if (!selected || exportBusy) return;
     setError("");
     try {
       const canvas = document.createElement("canvas");
@@ -795,7 +762,7 @@ export default function App() {
   }
 
   async function exportAll(format: "zip" | "pdf"): Promise<void> {
-    if (!slides.length || exportBusy || busy) return;
+    if (!slides.length || exportBusy) return;
     setExportBusy(format);
     setExportProgress("Подготовка экспорта...");
     setError("");
@@ -865,17 +832,17 @@ export default function App() {
                   <strong>Скачать карусель</strong>
                   <span>Выбери удобный формат</span>
                 </div>
-                <button type="button" disabled={busy || !!exportBusy}
+                <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportPng(); }}>
                   <span className="export-icon" aria-hidden="true">▧</span>
                   <span><strong>Текущий слайд</strong><small>PNG · 1080 px</small></span>
                 </button>
-                <button type="button" disabled={busy || !!exportBusy}
+                <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportAll("zip"); }}>
                   <span className="export-icon" aria-hidden="true">▦</span>
                   <span><strong>Все слайды</strong><small>ZIP · PNG по отдельности</small></span>
                 </button>
-                <button type="button" disabled={busy || !!exportBusy}
+                <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportAll("pdf"); }}>
                   <span className="export-icon" aria-hidden="true">▤</span>
                   <span><strong>Документ</strong><small>PDF · вся карусель</small></span>
@@ -973,15 +940,6 @@ export default function App() {
                   : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
               </div>
               {step === 0 && <div className="section">
-                <div className="composer-mode" role="group" aria-label="Способ создания карусели">
-                  <button type="button" className={compositionMode === "cards" ? "active" : ""}
-                    aria-pressed={compositionMode === "cards"}
-                    onClick={() => patch("compositionMode","cards")}>По карточкам</button>
-                  <button type="button" className={compositionMode === "outline" ? "active" : ""}
-                    aria-pressed={compositionMode === "outline"}
-                    onClick={() => patch("compositionMode","outline")}>Из тезисов</button>
-                </div>
-                {compositionMode === "cards" ? <>
                   <p className="composer-intro">Обложка и финал уже на месте. Добавляй новые слайды между любыми карточками и проверяй результат во вкладке «Превью».</p>
                   <div className="composer-stack" aria-label="Последовательность слайдов">
                     {ideaSlides.map((slide, index) => (
@@ -1021,67 +979,8 @@ export default function App() {
                       onChange={e=>patch("ratioHeight",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
                   </div>}
                   <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
-                </> : <>
-                <div className="idea-tabs" role="tablist" aria-label="Контент карусели">
-                  <button type="button" role="tab" aria-selected={ideaTab === "content"}
-                    className={ideaTab === "content" ? "active" : ""} onClick={() => setIdeaTab("content")}>Тема и описание</button>
-                  <button type="button" role="tab" aria-selected={ideaTab === "closing"}
-                    className={ideaTab === "closing" ? "active" : ""} onClick={() => setIdeaTab("closing")}>Финальный слайд</button>
-                </div>
-                {ideaTab === "content" ? <>
-                  <label htmlFor="topic">Тема карусели</label>
-                  <textarea id="topic" rows={2} maxLength={180} value={topic}
-                    onChange={e => patch("topic", e.target.value)} placeholder="О чём карусель?" />
-                  <label htmlFor="source">Описание или тезисы (каждая мысль с новой строки)</label>
-                  <textarea id="source" rows={9} maxLength={10000} value={source}
-                    onChange={e => patch("source", e.target.value)} placeholder="Тезис: пояснение" />
-                  <p className="help">Число слайдов подбирается автоматически по количеству тезисов (до 12).</p>
-                  <label htmlFor="platform">Площадка и формат</label>
-                  <select id="platform" value={platform} onChange={e => patch("platform", e.target.value as Platform)}>
-                    {outputFormats.map(format => (
-                      <option key={format.id} value={format.id}>{format.label} · {format.ratio}</option>
-                    ))}
-                  </select>
-                  {platform === "custom" && <div className="custom-ratio">
-                    <label htmlFor="ratioWidth">Соотношение сторон (ширина : высота)</label>
-                    <div className="ratio-inputs">
-                      <input id="ratioWidth" type="number" min={1} max={30} value={ratioWidth}
-                        aria-label="Части ширины"
-                        onChange={e => patch("ratioWidth", Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
-                      <strong aria-hidden="true">:</strong>
-                      <input type="number" min={1} max={30} value={ratioHeight}
-                        aria-label="Части высоты"
-                        onChange={e => patch("ratioHeight", Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
-                    </div>
-                  </div>}
-                  <p className="dimension-hint">Размер экспорта: {dimensions.width} × {dimensions.height} px</p>
-                </> : <>
-                  <p className="section-description">Заранее выбери, чем закончится карусель. Можно взять шаблон или написать свой текст.</p>
-                  <div className="closing-presets">
-                    {CLOSING_PRESETS.map(preset => (
-                      <button type="button" key={preset.label}
-                        onClick={() => { patch("closingTitle", preset.title); patch("closingBody", preset.body); }}>
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                  <label htmlFor="closingTitle">Заголовок заключения</label>
-                  <textarea id="closingTitle" rows={3} maxLength={250} value={closingTitle}
-                    onChange={e => patch("closingTitle", e.target.value)}
-                    placeholder="Что попробуете первым?" />
-                  <label htmlFor="closingBody">Текст заключения</label>
-                  <textarea id="closingBody" rows={4} maxLength={1100} value={closingBody}
-                    onChange={e => patch("closingBody", e.target.value)}
-                    placeholder="Сохраните пост, чтобы не потерять." />
-                  <div className="closing-preview" aria-label="Предпросмотр заключительного слайда">
-                    <span>ФИНАЛЬНЫЙ СЛАЙД</span>
-                    <strong>{closingTitle || "Что попробуете первым?"}</strong>
-                    <p>{closingBody || "Сохраните пост, чтобы не потерять."}</p>
-                  </div>
-                </>}
-                </>}
-                <button className="btn btn-primary full wizard-next" onClick={goToDesign}
-                  disabled={busy || imageBusy || !!exportBusy}>Далее: оформление →</button>
+                  <button className="btn btn-primary full wizard-next" onClick={goToDesign}
+                  disabled={imageBusy || !!exportBusy}>Далее: оформление →</button>
               </div>}
 
           {step === 1 && <div className="section">
@@ -1107,13 +1006,11 @@ export default function App() {
             <div className="wizard-form-actions">
               <button className="btn" onClick={() => goToStep(0)}>← Назад</button>
               <button className="btn btn-primary" onClick={() => void runGeneration()}
-                disabled={busy || imageBusy || !!exportBusy || !canProceed(draft)}>
-                {busy ? "Собираем..." : compositionMode === "cards" ? "Открыть редактор →"
-                  : slides.length ? "Пересобрать →" : "Создать карусель →"}
+                disabled={imageBusy || !!exportBusy || !canProceed(draft)}>
+                Открыть редактор →
               </button>
             </div>
-            {!!slides.length && <p className="help">Пересборка заменит текущие слайды и их изображения.
-              Чтобы только изменить цвета, вернись в редактор через шаг 3.</p>}
+            {!!slides.length && <p className="help">Тексты карточек обновятся, а фотографии и размещение элементов сохранятся.</p>}
           </div>}
         </aside>}
 
@@ -1123,15 +1020,15 @@ export default function App() {
             <div className="preview-header-controls">
               <div className="history-controls" role="group" aria-label="История редактирования">
                 <button type="button" className="history-button" onClick={undo}
-                  disabled={!canUndo || busy || imageBusy || !!exportBusy}
+                  disabled={!canUndo || imageBusy || !!exportBusy}
                   title="Отменить (Ctrl+Z / Cmd+Z)" aria-label="Отменить действие">↶</button>
                 <button type="button" className="history-button" onClick={redo}
-                  disabled={!canRedo || busy || imageBusy || !!exportBusy}
+                  disabled={!canRedo || imageBusy || !!exportBusy}
                   title="Повторить (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
                   aria-label="Повторить действие">↷</button>
               </div>
               {selected && <button type="button" className="btn preview-paste-action"
-                disabled={imageBusy || busy || !!exportBusy}
+                disabled={imageBusy || !!exportBusy}
                 onClick={() => void pasteFromClipboard()}>
                 <span aria-hidden="true">＋</span> Вставить фото
               </button>}

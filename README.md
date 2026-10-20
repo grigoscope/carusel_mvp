@@ -379,9 +379,16 @@ export CARUSEL_SMTP_HOST=localhost
 export CARUSEL_SMTP_PORT=1025
 export CARUSEL_SMTP_FROM=hello@swipelab.test
 export CARUSEL_SMTP_SECURITY=none
+export CARUSEL_TRUSTED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 .venv/bin/python -m app.db_setup
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
+
+Vite сохраняет браузерный `Host` при проксировании в локальный FastAPI,
+поэтому проверка `Origin` не отклоняет легитимные формы. Список
+`CARUSEL_TRUSTED_ORIGINS` разрешает только указанные локальные адреса.
+Если у тебя до обновления ветки были `403 Forbidden` на регистрации,
+перезапусти и Vite, и FastAPI с указанными переменными.
 
 В отдельном терминале из `frontend` запусти `npm run dev`,
 открой `http://localhost:5173`. Письма будут в

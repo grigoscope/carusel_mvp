@@ -347,3 +347,35 @@ def test_accounts_are_not_advertised_without_smtp(client, monkeypatch):
         "email":"missing-smtp@example.test","password":PASSWORD
     })
     assert response.status_code == 503
+
+
+def test_local_proxy_origin_allowed_without_disabling_csrf(client, monkeypatch):
+    """Vite should preserve Host instead of rewriting it to backend address."""
+    monkeypatch.delenv("CARUSEL_TRUSTED_ORIGINS", raising=False)
+    accepted = client.post("/api/v1/auth/register", headers={
+        "Host": "localhost:5173", "Origin": "http://localhost:5173",
+        "Sec-Fetch-Site": "same-origin",
+    }, json={"email": "local-vite@example.test", "password": PASSWORD})
+    assert accepted.status_code == 202, accepted.text
+    assert MAILBOX[-1][0] == "local-vite@example.test"
+    attacker = client.post("/api/v1/auth/register", headers={
+        "Host": "localhost:5173", "Origin": "https://attacker.invalid",
+        "Sec-Fetch-Site": "cross-site",
+    }, json={"email": "evil@example.test", "password": PASSWORD})
+    assert attacker.status_code == 403
+
+
+def test_trusted_origins_support_legacy_proxy_and_reject_others(client, monkeypatch):
+    """Existing changeOrigin-style proxy needs explicit, narrow trusted origins."""
+    request_headers = {"Host": "127.0.0.1:8000", "Origin": "http://localhost:5173"}
+    blocked = client.post("/api/v1/auth/register", headers=request_headers,
+                          json={"email": "legacy-proxy@example.test", "password": PASSWORD})
+    assert blocked.status_code == 403
+    monkeypatch.setenv("CARUSEL_TRUSTED_ORIGINS", "http://localhost:5173")
+    accepted = client.post("/api/v1/auth/register", headers=request_headers,
+                           json={"email": "legacy-proxy@example.test", "password": PASSWORD})
+    assert accepted.status_code == 202
+    denied = client.post("/api/v1/auth/register", headers={
+        **request_headers, "Origin": "https://untrusted.invalid"
+    }, json={"email": "third-party@example.test", "password": PASSWORD})
+    assert denied.status_code == 403

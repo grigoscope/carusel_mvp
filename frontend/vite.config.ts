@@ -7,7 +7,9 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8000",
-        changeOrigin: true
+        // Preserve the browser Host (localhost:5173) for origin checks.
+        // Rewriting it to 127.0.0.1:8000 makes legitimate forms fail with 403.
+        changeOrigin: false
       }
     }
   }

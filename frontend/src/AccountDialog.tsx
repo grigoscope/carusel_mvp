@@ -3,6 +3,7 @@ import {
   AccountError, loginAccount, registerAccount, resendVerification,
   requestPasswordReset, verifyEmail, resetPassword, type Account
 } from "./accountApi";
+import { parseAccountEmailLink } from "./authLink";
 
 interface Props {
   open: boolean;
@@ -21,6 +22,8 @@ export function AccountDialog({
   open, onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  // React StrictMode may replay mount effects. Verification must be sent once.
+  const autoVerificationStarted = useRef(false);
   const [mode, setMode] = useState<Mode>("login");
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
@@ -31,14 +34,13 @@ export function AccountDialog({
   const [problem, setProblem] = useState(false);
 
   useEffect(() => {
-    const hash = window.location.hash;
-    const match = /^#(verify-email|reset-password)=([A-Za-z0-9_-]+)$/.exec(hash);
-    if (!match) return;
-    // Fragments do not travel to the HTTP server. Clear the token from the
-    // address bar immediately; hold it in component memory only.
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    setToken(decodeURIComponent(match[2]));
-    setMode(match[1] === "verify-email" ? "verify" : "reset");
+    const link = parseAccountEmailLink(window.location.hash);
+    if (!link) return;
+    // Do not transmit or retain raw email-link tokens in the URL/history.
+    window.history.replaceState(window.history.state, "",
+      window.location.pathname + window.location.search);
+    setToken(link.token);
+    setMode(link.mode);
   }, []);
 
   useEffect(() => {
@@ -104,14 +106,19 @@ export function AccountDialog({
     });
   }
 
-  function confirmEmail(): void {
+  // Email verification is also a login: backend sets an HttpOnly session.
+  // Start automatically on entering via a mail link; no second button needed.
+  useEffect(() => {
+    if (!open || mode !== "verify" || !token || autoVerificationStarted.current) return;
+    autoVerificationStarted.current = true;
     void execute(async () => {
       const signedIn = await verifyEmail(token);
       setToken("");
+      setMode("login");
       onAuthenticated(signedIn);
-      return "Почта подтверждена. Аккаунт подключён.";
+      return "Почта подтверждена. Ты уже вошёл в аккаунт.";
     });
-  }
+  }, [open, mode, token]);
 
   return <dialog ref={ref} className="account-dialog" aria-labelledby="account-title"
     onClose={() => {setPassword("");setConfirmPassword("");setMessage("");onClose();}}
@@ -158,9 +165,11 @@ export function AccountDialog({
         <p className="account-subtitle">Проекты можно создавать без регистрации.
           Аккаунт нужен для ручных облачных копий между устройствами.</p>
         {mode==="verify" ? <>
-          <p className="account-subtitle">Нажми кнопку, чтобы завершить подтверждение адреса.</p>
-          <button type="button" className="btn btn-primary" disabled={busy||!token}
-            onClick={confirmEmail}>{busy?"Подождите...":"Подтвердить почту"}</button>
+          <p className="account-subtitle" role="status" aria-live="polite">
+            {problem
+              ? "Автоматическое подтверждение не удалось. Возможно, ссылка истекла или уже использовалась."
+              : "Подтверждаем почту и выполняем вход в аккаунт…"}
+          </p>
         </> : <>
           {(mode==="login"||mode==="register") && <div className="account-auth-tabs"
             role="group" aria-label="Вход или регистрация">

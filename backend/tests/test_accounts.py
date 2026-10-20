@@ -230,6 +230,8 @@ def test_email_verification_must_precede_login(client):
     }).status_code == 403
     raw = MAILBOX[-1][2]
     assert client.post("/api/v1/auth/verify-email", json={"token":raw}).status_code == 200
+    # One click on the email link creates a valid HttpOnly browser session.
+    assert client.get("/api/v1/auth/me").status_code == 200
     assert client.post("/api/v1/auth/verify-email", json={"token":raw}).status_code == 400
 
 

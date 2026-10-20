@@ -41,7 +41,9 @@ async function send<T>(path: string, init: RequestInit = {}, mutation = false): 
   }
   if (!response.ok) {
     const friendly: Record<number, string> = {
-      400: "Проверь введённые данные.",
+      400: path === "/auth/verify-email" || path === "/auth/reset-password"
+        ? "Ссылка недействительна, истекла или уже использована."
+        : "Проверь введённые данные.",
       401: "Неверная почта или пароль, либо сессия истекла.",
       403: "Доступ запрещён. Возможно, нужно подтвердить почту.",
       404: "Проект недоступен.",

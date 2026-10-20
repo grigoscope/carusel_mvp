@@ -1,0 +1,9 @@
+/** Hash-only email actions: tokens never go in the HTTP request URL. */
+export type AccountEmailLink = {mode: "verify" | "reset"; token: string};
+
+/** Do not interpret arbitrary fragments as account credentials. */
+export function parseAccountEmailLink(fragment: string): AccountEmailLink | null {
+  const match = /^#(verify-email|reset-password)=([A-Za-z0-9_-]{32,256})$/.exec(fragment);
+  if (!match) return null;
+  return {mode: match[1] === "verify-email" ? "verify" : "reset", token: match[2]};
+}

@@ -5,6 +5,7 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { AccountDialog } from "./AccountDialog";
+import { parseAccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount,
   listCloudProjects, getCloudProject, storeCloudProject,
@@ -116,9 +117,11 @@ export default function App() {
       const available = await accountFeatureAvailable();
       if (cancelled || !available) return;
       setAccountsAvailable(true);
-      if (window.location.hash.startsWith("#verify-email=") ||
-          window.location.hash.startsWith("#reset-password=")) {
+      // A confirmation or reset link owns this navigation. Do not race its
+      // fresh session against a stale /auth/me response from initial loading.
+      if (parseAccountEmailLink(window.location.hash)) {
         setAccountDialogOpen(true);
+        return;
       }
       try {
         const current = await currentAccount();

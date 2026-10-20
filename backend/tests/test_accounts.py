@@ -15,6 +15,9 @@ from app import account_security as security
 def client(monkeypatch):
     monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
     monkeypatch.delenv("CARUSEL_ENV", raising=False)
+    # Developer machines may export trusted origins for the local Vite proxy.
+    # Tests must not inherit that deployment-specific allowlist.
+    monkeypatch.delenv("CARUSEL_TRUSTED_ORIGINS", raising=False)
     monkeypatch.setenv("CARUSEL_SMTP_HOST", "localhost")
     monkeypatch.setenv("CARUSEL_SMTP_FROM", "hello@example.test")
     monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "http://localhost:5173")
@@ -369,6 +372,7 @@ def test_local_proxy_origin_allowed_without_disabling_csrf(client, monkeypatch):
 
 def test_trusted_origins_support_legacy_proxy_and_reject_others(client, monkeypatch):
     """Existing changeOrigin-style proxy needs explicit, narrow trusted origins."""
+    monkeypatch.delenv("CARUSEL_TRUSTED_ORIGINS", raising=False)
     request_headers = {"Host": "127.0.0.1:8000", "Origin": "http://localhost:5173"}
     blocked = client.post("/api/v1/auth/register", headers=request_headers,
                           json={"email": "legacy-proxy@example.test", "password": PASSWORD})

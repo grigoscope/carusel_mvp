@@ -4,6 +4,7 @@ import {
   requestPasswordReset, resetPassword, type Account
 } from "./accountApi";
 import type { AccountEmailLink } from "./authLink";
+import { syncAccountModal } from "./accountModalLifecycle";
 
 interface Props {
   open: boolean;
@@ -46,8 +47,7 @@ export function AccountDialog({
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    if (open && !node.open) node.showModal();
-    if (!open && node.open) node.close();
+    syncAccountModal(node, open);
     // Deliberately NO cleanup close(): React StrictMode replays effects and
     // closing on cleanup emits an onClose event that can hide the modal
     // before the account verification even starts.

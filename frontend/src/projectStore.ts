@@ -187,6 +187,46 @@ export function createProject(): LocalProject {
   return { id: createLocalId(), createdAt: now, updatedAt: now, draft: emptyDraft() };
 }
 
+/** Duplicate a project as an independent local draft, keeping slide art and layout.
+ *
+ * Drafts are already JSON data in localStorage, so JSON cloning matches the
+ * persisted model and avoids sharing nested slides/text positions with source.
+ * Preserve identity links between idea slides and rendered slides by remapping
+ * the same source slide ID to the same fresh ID in both arrays.
+ */
+export function duplicateLocalProject(original: LocalProject): LocalProject {
+  const draft: Draft = JSON.parse(JSON.stringify(original.draft)) as Draft;
+  const slideIds = new Map<string, string>();
+  function freshSlideId(oldId: string): string {
+    let next = slideIds.get(oldId);
+    if (!next) {
+      next = createLocalId();
+      slideIds.set(oldId, next);
+    }
+    return next;
+  }
+  draft.slides = draft.slides.map(slide => ({...slide, id: freshSlideId(slide.id)}));
+  draft.ideaSlides = draft.ideaSlides.map(slide => ({...slide, id: freshSlideId(slide.id)}));
+  const title = draft.topic.trim() || draft.ideaSlides[0]?.title?.trim() || "Без названия";
+  draft.topic = title.slice(0, 172) + " (копия)";
+  const now = Date.now();
+  return {
+    id: createLocalId(),
+    createdAt: now,
+    updatedAt: now,
+    draft
+  };
+}
+
+/** Case-insensitive client-side search; no user projects leave the browser. */
+export function searchLocalProjects(projects: LocalProject[], query: string): LocalProject[] {
+  const term = query.trim().toLocaleLowerCase();
+  if (!term) return projects;
+  return projects.filter(project =>
+    (project.draft.topic || project.draft.ideaSlides[0]?.title || "Без названия")
+      .toLocaleLowerCase().includes(term));
+}
+
 /** Existing single-draft users keep their previous texts, theme and images on upgrade. */
 export function readProjects(): LocalProject[] {
   try {

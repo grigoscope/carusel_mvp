@@ -21,3 +21,13 @@ export function mailLinkNeedsAccountRetry(
 ): boolean {
   return link !== null && checked && !enabled;
 }
+
+/** One-use email confirmation must not depend on the dialog's lifecycle. */
+export function shouldAttemptEmailVerification(
+  link: AccountEmailLink | null,
+  accountsAvailable: boolean,
+  previouslyAttemptedToken: string | null
+): boolean {
+  return accountsAvailable && link?.mode === "verify" &&
+    link.token !== previouslyAttemptedToken;
+}

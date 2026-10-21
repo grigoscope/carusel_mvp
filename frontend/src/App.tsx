@@ -5,7 +5,7 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { AccountDialog } from "./AccountDialog";
-import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, type AccountEmailLink } from "./authLink";
+import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
   listCloudProjects, getCloudProject, storeCloudProject,
@@ -158,9 +158,10 @@ export default function App() {
 
   // Verify email and create a session at app level regardless of modal state.
   useEffect(() => {
-    if (!accountsAvailable || emailLink?.mode !== "verify") return;
+    if (!emailLink || !shouldAttemptEmailVerification(
+      emailLink, accountsAvailable, verificationAttemptRef.current
+    )) return;
     const token = emailLink.token;
-    if (verificationAttemptRef.current === token) return;
     verificationAttemptRef.current = token;
     setEmailVerificationBusy(true);
     setEmailVerificationError("");

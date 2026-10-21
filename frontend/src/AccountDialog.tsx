@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AccountError, loginAccount, registerAccount, resendVerification,
-  requestPasswordReset, verifyEmail, resetPassword, type Account
+  requestPasswordReset, resetPassword, type Account
 } from "./accountApi";
 import type { AccountEmailLink } from "./authLink";
 
 interface Props {
   open: boolean;
   emailLink: AccountEmailLink | null;
+  emailVerificationBusy: boolean;
+  emailVerificationError: string;
   onClose: () => void;
   account: Account | null;
   onAuthenticated: (account: Account) => void;
@@ -20,11 +22,10 @@ interface Props {
 type Mode = "login" | "register" | "recovery" | "verify" | "reset";
 
 export function AccountDialog({
-  open, emailLink, onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
+  open, emailLink, emailVerificationBusy, emailVerificationError,
+  onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  // React StrictMode may replay mount effects. Verification must be sent once.
-  const autoVerificationStarted = useRef(false);
   const [mode, setMode] = useState<Mode>("login");
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
@@ -47,8 +48,17 @@ export function AccountDialog({
     if (!node) return;
     if (open && !node.open) node.showModal();
     if (!open && node.open) node.close();
-    return () => { if (node.open) node.close(); };
+    // Deliberately NO cleanup close(): React StrictMode replays effects and
+    // closing on cleanup emits an onClose event that can hide the modal
+    // before the account verification even starts.
   }, [open]);
+
+  useEffect(() => {
+    if (!emailLink && mode === "verify") {
+      setMode("login");
+      setToken("");
+    }
+  }, [emailLink, mode]);
 
   function switchMode(next: Mode): void {
     setMode(next);
@@ -105,19 +115,6 @@ export function AccountDialog({
     });
   }
 
-  // Email verification is also a login: backend sets an HttpOnly session.
-  // Start automatically on entering via a mail link; no second button needed.
-  useEffect(() => {
-    if (!open || mode !== "verify" || !token || autoVerificationStarted.current) return;
-    autoVerificationStarted.current = true;
-    void execute(async () => {
-      const signedIn = await verifyEmail(token);
-      setToken("");
-      setMode("login");
-      onAuthenticated(signedIn);
-      return "Почта подтверждена. Ты уже вошёл в аккаунт.";
-    });
-  }, [open, mode, token]);
 
   return <dialog ref={ref} className="account-dialog" aria-labelledby="account-title"
     onClose={() => {setPassword("");setConfirmPassword("");setMessage("");onClose();}}
@@ -164,11 +161,15 @@ export function AccountDialog({
         <p className="account-subtitle">Проекты можно создавать без регистрации.
           Аккаунт нужен для ручных облачных копий между устройствами.</p>
         {mode==="verify" ? <>
-          <p className="account-subtitle" role="status" aria-live="polite">
-            {problem
-              ? "Автоматическое подтверждение не удалось. Возможно, ссылка истекла или уже использовалась."
-              : "Подтверждаем почту и выполняем вход в аккаунт…"}
-          </p>
+          {emailVerificationError
+            ? <p className="account-result account-problem" role="alert">
+                {emailVerificationError}
+              </p>
+            : <p className="account-subtitle" role="status" aria-live="polite">
+                {emailVerificationBusy
+                  ? "Подтверждаем почту и выполняем вход в аккаунт…"
+                  : "Проверяем ссылку подтверждения…"}
+              </p>}
         </> : <>
           {(mode==="login"||mode==="register") && <div className="account-auth-tabs"
             role="group" aria-label="Вход или регистрация">

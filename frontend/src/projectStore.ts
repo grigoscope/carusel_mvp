@@ -4,6 +4,9 @@ import { IMAGE_SCALE_MIN, IMAGE_SCALE_MAX, TEXT_FONT_MIN, TEXT_FONT_MAX } from "
 
 export interface Draft {
   topic: string;
+  /** Dashboard label independent of the cover slide headline. */
+  projectName?: string;
+  favorite?: boolean;
   source: string;
   platform: Platform;
   language: Language;
@@ -108,6 +111,9 @@ export function sanitizeDraft(value: unknown): Draft {
     })) : [];
   return {
     topic: typeof value.topic === "string" ? value.topic.slice(0, 180) : base.topic,
+    projectName: typeof value.projectName === "string" && value.projectName.trim()
+      ? value.projectName.trim().slice(0, 80) : undefined,
+    favorite: value.favorite === true,
     source: typeof value.source === "string" ? value.source.slice(0, 10000) : base.source,
     platform: PLATFORMS.includes(value.platform as Platform) ? value.platform as Platform : base.platform,
     language: value.language === "en" ? "en" : "ru",
@@ -207,8 +213,8 @@ export function duplicateLocalProject(original: LocalProject): LocalProject {
   }
   draft.slides = draft.slides.map(slide => ({...slide, id: freshSlideId(slide.id)}));
   draft.ideaSlides = draft.ideaSlides.map(slide => ({...slide, id: freshSlideId(slide.id)}));
-  const title = draft.topic.trim() || draft.ideaSlides[0]?.title?.trim() || "Без названия";
-  draft.topic = title.slice(0, 172) + " (копия)";
+  const title = projectDisplayName(original);
+  draft.projectName = title.slice(0, 72) + " (копия)";
   const now = Date.now();
   return {
     id: createLocalId(),
@@ -218,13 +224,43 @@ export function duplicateLocalProject(original: LocalProject): LocalProject {
   };
 }
 
-/** Case-insensitive client-side search; no user projects leave the browser. */
+export function projectDisplayName(project: LocalProject): string {
+  return project.draft.projectName?.trim() ||
+    project.draft.topic.trim() ||
+    project.draft.ideaSlides[0]?.title.trim() || "Без названия";
+}
+
+/** Dashboard names never change cover text. Useful for many similar slides. */
+export function renameLocalProject(project: LocalProject, name: string): LocalProject {
+  const trimmed = name.trim();
+  if (trimmed.length < 1 || trimmed.length > 80) {
+    throw new Error("Название должно содержать от 1 до 80 символов.");
+  }
+  return {...project, updatedAt: Date.now(), draft: {...project.draft, projectName: trimmed}};
+}
+
+export function setProjectFavorite(project: LocalProject, favorite: boolean): LocalProject {
+  return {...project, updatedAt: Date.now(), draft: {...project.draft, favorite}};
+}
+
+/** Case-insensitive dashboard filters and stable local-only ordering. */
 export function searchLocalProjects(projects: LocalProject[], query: string): LocalProject[] {
   const term = query.trim().toLocaleLowerCase();
   if (!term) return projects;
-  return projects.filter(project =>
-    (project.draft.topic || project.draft.ideaSlides[0]?.title || "Без названия")
-      .toLocaleLowerCase().includes(term));
+  return projects.filter(project => projectDisplayName(project).toLocaleLowerCase().includes(term));
+}
+
+export type ProjectSort = "updated" | "created" | "name";
+export function filterAndSortProjects(
+  projects: LocalProject[], query: string, favoritesOnly: boolean, sort: ProjectSort
+): LocalProject[] {
+  const filtered = searchLocalProjects(projects, query)
+    .filter(project => !favoritesOnly || project.draft.favorite === true);
+  return [...filtered].sort((a, b) => {
+    if (sort === "name") return projectDisplayName(a).localeCompare(projectDisplayName(b), "ru") || a.id.localeCompare(b.id);
+    if (sort === "created") return b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+    return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
+  });
 }
 
 /** Existing single-draft users keep their previous texts, theme and images on upgrade. */

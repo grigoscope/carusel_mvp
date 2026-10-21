@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialAccountDialogOpen, parseAccountEmailLink } from "../.tmp-tests/authLink.js";
+import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink } from "../.tmp-tests/authLink.js";
 
 const token = "k9xZ_".repeat(9);
 
@@ -30,4 +30,12 @@ test("email links open account dialog before async feature probing or child effe
   assert.equal(initialAccountDialogOpen("#reset-password=" + token), true);
   assert.equal(initialAccountDialogOpen("#unrelated"), false);
   assert.equal(initialAccountDialogOpen(""), false);
+});
+
+test("email link explicitly offers retry when accounts API is unavailable", () => {
+  const link = parseAccountEmailLink("#verify-email=" + token);
+  assert.equal(mailLinkNeedsAccountRetry(link, false, false), false);
+  assert.equal(mailLinkNeedsAccountRetry(link, true, false), true);
+  assert.equal(mailLinkNeedsAccountRetry(link, true, true), false);
+  assert.equal(mailLinkNeedsAccountRetry(null, true, false), false);
 });

@@ -5,7 +5,7 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { AccountDialog } from "./AccountDialog";
-import { initialAccountDialogOpen, parseAccountEmailLink, type AccountEmailLink } from "./authLink";
+import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount,
   listCloudProjects, getCloudProject, storeCloudProject,
@@ -59,6 +59,8 @@ export default function App() {
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [accountsAvailable, setAccountsAvailable] = useState(false);
+  const [accountFeatureChecked, setAccountFeatureChecked] = useState(false);
+  const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
   // Capture the mail link before any child effect can clear the URL fragment.
   // The parent owns deep links, including modal visibility and credentials.
@@ -116,25 +118,27 @@ export default function App() {
     height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
-  // Keep raw one-use link tokens out of the browser address/history.
-  // They remain only in the parent's short-lived React state until consumed.
+  // Preserve the one-use fragment while the account backend is unavailable:
+  // reloading the page must not silently discard the user's email link.
+  // Once the API is ready, the parent owns the link and clears it from URL.
   useEffect(() => {
-    if (!emailLink) return;
+    if (!emailLink || !accountsAvailable) return;
     window.history.replaceState(window.history.state, "",
       window.location.pathname + window.location.search);
-  }, []);
+  }, [emailLink, accountsAvailable]);
 
-  // Account APIs are opt-in. Keep the local editor unchanged until the server
-  // explicitly advertises a configured account service.
+  // Only offer accounts when the opted-in backend is genuinely available.
+  // A mail link gets a visible retry action if API/SMTP are not running.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const available = await accountFeatureAvailable();
-      if (cancelled || !available) return;
-      setAccountsAvailable(true);
-      // A mail link was captured at initial render. Avoid /auth/me racing
-      // the fresh session created by the one-time verification request.
+      if (cancelled) return;
+      setAccountFeatureChecked(true);
+      setAccountsAvailable(available);
+      if (!available) return;
       if (emailLink) {
+        // Do not overwrite a freshly verified session with stale /auth/me.
         setAccountDialogOpen(true);
         return;
       }
@@ -146,7 +150,7 @@ export default function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [accountFeatureRetry]);
 
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
@@ -922,6 +926,19 @@ export default function App() {
         onImport={importFromAccount}
         localCount={projects.length}
       />}
+      {mailLinkNeedsAccountRetry(emailLink, accountFeatureChecked, accountsAvailable) && (
+        <div className="auth-mail-unavailable" role="alert">
+          <div>
+            <strong>Ссылка из письма получена, но аккаунты пока недоступны.</strong>
+            <p>Запусти FastAPI с тестовой базой и SMTP или проверь
+              <code>/api/v1/features</code>. Ссылка сохранена — заново открывать письмо не нужно.</p>
+          </div>
+          <button type="button" className="btn" onClick={() => {
+            setAccountFeatureChecked(false);
+            setAccountFeatureRetry(value => value + 1);
+          }}>Повторить проверку</button>
+        </div>
+      )}
       {(storageWarning || error || notice) && (
         <div className={"app-toast " + (storageWarning || error ? "toast-error" : "toast-success")}
           role={storageWarning || error ? "alert" : "status"} aria-live={storageWarning || error ? "assertive" : "polite"}>

@@ -12,3 +12,12 @@ export function parseAccountEmailLink(fragment: string): AccountEmailLink | null
 export function initialAccountDialogOpen(fragment: string): boolean {
   return parseAccountEmailLink(fragment) !== null;
 }
+
+/** Distinguish a broken email deep-link flow from accounts intentionally off. */
+export function mailLinkNeedsAccountRetry(
+  link: AccountEmailLink | null,
+  checked: boolean,
+  enabled: boolean
+): boolean {
+  return link !== null && checked && !enabled;
+}

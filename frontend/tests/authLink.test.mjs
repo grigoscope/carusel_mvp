@@ -51,6 +51,26 @@ test("verification runs at app level once, independent of modal visibility", () 
   assert.equal(shouldAttemptEmailVerification(null,true,null),false);
 });
 
+test("email links navigate into an already mounted SPA without page reload", () => {
+  const target = new EventTarget();
+  let fragment = "";
+  const seen = [];
+  const unsubscribe = watchAccountEmailLinks(target, () => fragment, link => seen.push(link));
+  fragment = "#verify-email=" + token;
+  target.dispatchEvent(new Event("hashchange"));
+  fragment = "#irrelevant";
+  target.dispatchEvent(new Event("hashchange"));
+  fragment = "#reset-password=" + token;
+  target.dispatchEvent(new Event("hashchange"));
+  assert.deepEqual(seen, [
+    {mode:"verify",token},
+    {mode:"reset",token}
+  ]);
+  unsubscribe();
+  target.dispatchEvent(new Event("hashchange"));
+  assert.equal(seen.length,2,"unmounted app must remove hashchange listener");
+});
+
 test("account dialog stays open on repeated React effect setup", () => {
   const calls = {show:0,close:0};
   const node = {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification } from "../.tmp-tests/authLink.js";
+import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks } from "../.tmp-tests/authLink.js";
 import { syncAccountModal } from "../.tmp-tests/accountModalLifecycle.js";
 
 const token = "k9xZ_".repeat(9);

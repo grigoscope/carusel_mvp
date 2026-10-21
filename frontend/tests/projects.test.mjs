@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canProceed, createProject, duplicateLocalProject, emptyDraft, persistProjects, readProjects, sanitizeDraft, searchLocalProjects } from "../.tmp-tests/projectStore.js";
+import { canProceed, createProject, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, sanitizeDraft, searchLocalProjects, setProjectFavorite } from "../.tmp-tests/projectStore.js";
 
 const saved = new Map();
 globalThis.localStorage = {
@@ -266,7 +266,7 @@ test("duplicated carousel has independent slide IDs but preserves art and format
   ];
   const copy = duplicateLocalProject(original);
   assert.notEqual(copy.id,original.id);
-  assert.match(copy.draft.topic,/\(копия\)$/);
+  assert.match(copy.draft.projectName,/\(копия\)$/);
   assert.notEqual(copy.draft.slides[0].id,original.draft.slides[0].id);
   assert.equal(copy.draft.ideaSlides[0].id,copy.draft.slides[0].id,
     "planner and editor must reference the same copied slide");
@@ -308,4 +308,54 @@ test("local project search trims query, ignores case and never mutates projects"
   assert.equal(searchLocalProjects(projects," "),projects,
     "empty search returns original collection unchanged");
   assert.deepEqual(projects.map(p=>p.draft.topic),["Python: Backend","Путешествия","backend в Go"]);
+});
+
+test("dashboard rename persists without changing carousel content", () => {
+  saved.clear();
+  const source = createProject();
+  source.draft.topic = "Оригинальный заголовок";
+  source.draft.ideaSlides[0].title = "Текст на обложке";
+  source.draft.slides = [{id:"cover",order:1,role:"cover",eyebrow:"",title:"Текст на обложке",body:""}];
+  const renamed = renameLocalProject(source, "   Новое имя   ");
+  assert.equal(projectDisplayName(renamed),"Новое имя");
+  assert.equal(source.draft.projectName,undefined);
+  assert.equal(renamed.draft.topic,"Оригинальный заголовок");
+  assert.equal(renamed.draft.slides[0].title,"Текст на обложке");
+  assert.equal(persistProjects([renamed]),true);
+  assert.equal(readProjects()[0].draft.projectName,"Новое имя");
+  for (const name of ["", " ", "X".repeat(81)]) {
+    assert.throws(() => renameLocalProject(source,name),/Название/);
+  }
+});
+
+test("favorites persist and dashboard sorting does not mutate project collection", () => {
+  saved.clear();
+  const one = createProject(), two = createProject(), three = createProject();
+  one.draft.topic="Zulu"; one.createdAt=5; one.updatedAt=6;
+  two.draft.topic="Альфа"; two.createdAt=10; two.updatedAt=12;
+  three.draft.topic="Beta"; three.createdAt=7; three.updatedAt=9;
+  const starred = setProjectFavorite(three,true);
+  const projects=[one,two,starred];
+  assert.deepEqual(filterAndSortProjects(projects,"",false,"updated").map(p=>p.id),
+    [two.id,starred.id,one.id]);
+  assert.deepEqual(filterAndSortProjects(projects,"",true,"updated").map(p=>p.id),
+    [starred.id]);
+  assert.deepEqual(filterAndSortProjects(projects,"",false,"created").map(p=>p.id),
+    [two.id,starred.id,one.id]);
+  assert.deepEqual(projects.map(p=>p.id),[one.id,two.id,starred.id]);
+  assert.equal(persistProjects(projects),true);
+  assert.equal(readProjects()[2].draft.favorite,true);
+  assert.equal(readProjects()[0].draft.favorite,false);
+});
+
+test("search and duplication use custom dashboard name without editing cover", () => {
+  const original = createProject();
+  original.draft.topic = "Заголовок слайда";
+  const renamed = renameLocalProject(original, "IT заметки");
+  assert.deepEqual(searchLocalProjects([renamed],"it").map(p=>p.id),[renamed.id]);
+  assert.equal(searchLocalProjects([renamed],"Заголовок").length,0);
+  const copy = duplicateLocalProject(renamed);
+  assert.equal(copy.draft.projectName,"IT заметки (копия)");
+  assert.equal(copy.draft.topic,"Заголовок слайда");
+  assert.notEqual(copy.id,renamed.id);
 });

@@ -7,7 +7,7 @@ import { PremiumDialog } from "./PremiumDialog";
 import { AccountDialog } from "./AccountDialog";
 import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, type AccountEmailLink } from "./authLink";
 import {
-  accountFeatureAvailable, currentAccount, logoutAccount,
+  accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
   listCloudProjects, getCloudProject, storeCloudProject,
   type Account
 } from "./accountApi";
@@ -62,6 +62,10 @@ export default function App() {
   const [accountFeatureChecked, setAccountFeatureChecked] = useState(false);
   const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
+  const [emailVerificationError, setEmailVerificationError] = useState("");
+  const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
+  // Prevent replaying one-time verification during React StrictMode effect replays.
+  const verificationAttemptRef = useRef<string | null>(null);
   // Capture the mail link before any child effect can clear the URL fragment.
   // The parent owns deep links, including modal visibility and credentials.
   const [emailLink, setEmailLink] = useState<AccountEmailLink | null>(
@@ -151,6 +155,36 @@ export default function App() {
     })();
     return () => { cancelled = true; };
   }, [accountFeatureRetry]);
+
+  // Verify email and create a session at app level regardless of modal state.
+  useEffect(() => {
+    if (!accountsAvailable || emailLink?.mode !== "verify") return;
+    const token = emailLink.token;
+    if (verificationAttemptRef.current === token) return;
+    verificationAttemptRef.current = token;
+    setEmailVerificationBusy(true);
+    setEmailVerificationError("");
+    setAccountDialogOpen(true);
+    void (async () => {
+      try {
+        // Verifying the token also creates an HttpOnly login session.
+        const signedIn = await verifyEmail(token);
+        setAccount(signedIn);
+        setEmailLink(null);
+        setAccountDialogOpen(true);
+        setNotice("Почта подтверждена — ты уже вошёл в аккаунт.");
+      } catch (cause) {
+        setEmailVerificationError(
+          cause instanceof AccountError && cause.status === 400
+            ? "Ссылка уже использована или срок действия истёк. Запроси новую ссылку подтверждения."
+            : cause instanceof Error ? cause.message : "Не удалось подтвердить почту."
+        );
+        setAccountDialogOpen(true);
+      } finally {
+        setEmailVerificationBusy(false);
+      }
+    })();
+  }, [accountsAvailable, emailLink]);
 
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
@@ -916,6 +950,8 @@ export default function App() {
         emailLink={emailLink}
         onClose={() => setAccountDialogOpen(false)}
         account={account}
+        emailVerificationBusy={emailVerificationBusy}
+        emailVerificationError={emailVerificationError}
         onAuthenticated={signedIn => {
           setAccount(signedIn);
           setEmailLink(null);

@@ -266,7 +266,7 @@ test("duplicated carousel has independent slide IDs but preserves art and format
   ];
   const copy = duplicateLocalProject(original);
   assert.notEqual(copy.id,original.id);
-  assert.match(copy.draft.topic,/\\(копия\\)$/);
+  assert.match(copy.draft.topic,/\(копия\)$/);
   assert.notEqual(copy.draft.slides[0].id,original.draft.slides[0].id);
   assert.equal(copy.draft.ideaSlides[0].id,copy.draft.slides[0].id,
     "planner and editor must reference the same copied slide");

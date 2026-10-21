@@ -261,30 +261,38 @@ export default function App() {
       : "Новых копий нет. Проекты с одинаковыми ID не перезаписываются.";
   }
 
-  async function importFromAccount(): Promise<string> {
+  async function importFromAccount(onlyCloudId?: string): Promise<string> {
     if (!account) throw new Error("Сначала войди в аккаунт.");
     const snapshotProjects = currentProjectsRef.current;
     const snapshotDraft = currentDraftRef.current;
     const snapshotProjectId = currentProjectIdRef.current;
     const snapshot = localProjectsSnapshot();
     const remote = await listCloudProjects();
-    const result = await collectMissingCloudProjects(snapshot, remote, getCloudProject);
+    const selected = onlyCloudId ? remote.filter(entry => entry.id === onlyCloudId) : remote;
+    if (onlyCloudId && selected.length === 0) {
+      throw new Error("Проект больше не найден в облаке. Обнови список.");
+    }
+    const result = await collectMissingCloudProjects(snapshot, selected, getCloudProject);
     if (snapshotProjects !== currentProjectsRef.current ||
         snapshotDraft !== currentDraftRef.current ||
         snapshotProjectId !== currentProjectIdRef.current) {
       throw new Error("За время загрузки проекты изменились. Ничего не перезаписано — повтори перенос.");
     }
     if (result.incoming.length === 0) {
-      return "Новых проектов нет. Совпадающие проекты не перезаписываются.";
+      return onlyCloudId
+        ? "Этот проект уже есть на устройстве или достигнут лимит в 40 проектов. Ничего не перезаписано."
+        : "Новых проектов нет. Совпадающие проекты не перезаписываются.";
     }
     const merged = [...snapshot, ...result.incoming];
     if (!persistProjects(merged)) {
       throw new Error("Недостаточно места в браузере. Существующие проекты не изменены.");
     }
     setProjects(merged);
-    return "На устройство добавлено " + result.copied + " проектов. " +
-      (result.skipped ? "Пропущено: " + result.skipped + "." : "") +
-      " Все старые проекты сохранены.";
+    return onlyCloudId
+      ? "Проект загружен на устройство. Все существующие проекты сохранены."
+      : "На устройство добавлено " + result.copied + " проектов. " +
+        (result.skipped ? "Пропущено: " + result.skipped + "." : "") +
+        " Все старые проекты сохранены.";
   }
 
   async function signOutOfAccount(): Promise<void> {
@@ -976,7 +984,10 @@ export default function App() {
         onSessionInvalidated={() => setAccount(null)}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
-        onImport={importFromAccount}
+        onImport={() => importFromAccount()}
+        onImportOne={id => importFromAccount(id)}
+        onListCloud={listCloudProjects}
+        localProjectIds={projects.map(project => project.id)}
         localCount={projects.length}
       />}
       {mailLinkNeedsAccountRetry(emailLink, accountFeatureChecked, accountsAvailable) && (

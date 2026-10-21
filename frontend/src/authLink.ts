@@ -7,3 +7,8 @@ export function parseAccountEmailLink(fragment: string): AccountEmailLink | null
   if (!match) return null;
   return {mode: match[1] === "verify-email" ? "verify" : "reset", token: match[2]};
 }
+
+/** Capturing the link immediately lets the parent open the account modal. */
+export function initialAccountDialogOpen(fragment: string): boolean {
+  return parseAccountEmailLink(fragment) !== null;
+}

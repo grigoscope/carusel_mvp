@@ -5,7 +5,7 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { AccountDialog } from "./AccountDialog";
-import { parseAccountEmailLink } from "./authLink";
+import { initialAccountDialogOpen, parseAccountEmailLink, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount,
   listCloudProjects, getCloudProject, storeCloudProject,
@@ -60,7 +60,14 @@ export default function App() {
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [accountsAvailable, setAccountsAvailable] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
-  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  // Capture the mail link before any child effect can clear the URL fragment.
+  // The parent owns deep links, including modal visibility and credentials.
+  const [emailLink, setEmailLink] = useState<AccountEmailLink | null>(
+    () => parseAccountEmailLink(window.location.hash)
+  );
+  const [accountDialogOpen, setAccountDialogOpen] = useState(() =>
+    initialAccountDialogOpen(window.location.hash)
+  );
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
@@ -109,6 +116,14 @@ export default function App() {
     height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
+  // Keep raw one-use link tokens out of the browser address/history.
+  // They remain only in the parent's short-lived React state until consumed.
+  useEffect(() => {
+    if (!emailLink) return;
+    window.history.replaceState(window.history.state, "",
+      window.location.pathname + window.location.search);
+  }, []);
+
   // Account APIs are opt-in. Keep the local editor unchanged until the server
   // explicitly advertises a configured account service.
   useEffect(() => {
@@ -117,9 +132,9 @@ export default function App() {
       const available = await accountFeatureAvailable();
       if (cancelled || !available) return;
       setAccountsAvailable(true);
-      // A confirmation or reset link owns this navigation. Do not race its
-      // fresh session against a stale /auth/me response from initial loading.
-      if (parseAccountEmailLink(window.location.hash)) {
+      // A mail link was captured at initial render. Avoid /auth/me racing
+      // the fresh session created by the one-time verification request.
+      if (emailLink) {
         setAccountDialogOpen(true);
         return;
       }
@@ -894,9 +909,13 @@ export default function App() {
       <PremiumDialog open={premiumOpen} onClose={() => setPremiumOpen(false)} />
       {accountsAvailable && <AccountDialog
         open={accountDialogOpen}
+        emailLink={emailLink}
         onClose={() => setAccountDialogOpen(false)}
         account={account}
-        onAuthenticated={setAccount}
+        onAuthenticated={signedIn => {
+          setAccount(signedIn);
+          setEmailLink(null);
+        }}
         onSessionInvalidated={() => setAccount(null)}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}

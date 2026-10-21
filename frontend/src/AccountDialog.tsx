@@ -3,10 +3,11 @@ import {
   AccountError, loginAccount, registerAccount, resendVerification,
   requestPasswordReset, verifyEmail, resetPassword, type Account
 } from "./accountApi";
-import { parseAccountEmailLink } from "./authLink";
+import type { AccountEmailLink } from "./authLink";
 
 interface Props {
   open: boolean;
+  emailLink: AccountEmailLink | null;
   onClose: () => void;
   account: Account | null;
   onAuthenticated: (account: Account) => void;
@@ -19,7 +20,7 @@ interface Props {
 type Mode = "login" | "register" | "recovery" | "verify" | "reset";
 
 export function AccountDialog({
-  open, onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
+  open, emailLink, onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   // React StrictMode may replay mount effects. Verification must be sent once.
@@ -34,14 +35,12 @@ export function AccountDialog({
   const [problem, setProblem] = useState(false);
 
   useEffect(() => {
-    const link = parseAccountEmailLink(window.location.hash);
-    if (!link) return;
-    // Do not transmit or retain raw email-link tokens in the URL/history.
-    window.history.replaceState(window.history.state, "",
-      window.location.pathname + window.location.search);
-    setToken(link.token);
-    setMode(link.mode);
-  }, []);
+    // The parent captures the link *before* this dialog mounts. A hidden
+    // dialog must never consume the hash before App can decide to open it.
+    if (!open || !emailLink) return;
+    setToken(emailLink.token);
+    setMode(emailLink.mode);
+  }, [open, emailLink]);
 
   useEffect(() => {
     const node = ref.current;

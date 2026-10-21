@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAccountEmailLink } from "../.tmp-tests/authLink.js";
+import { initialAccountDialogOpen, parseAccountEmailLink } from "../.tmp-tests/authLink.js";
 
 const token = "k9xZ_".repeat(9);
 
@@ -23,4 +23,11 @@ test("malformed, unknown and short fragments never trigger account actions", () 
   ]) {
     assert.equal(parseAccountEmailLink(fragment),null,fragment);
   }
+});
+
+test("email links open account dialog before async feature probing or child effects", () => {
+  assert.equal(initialAccountDialogOpen("#verify-email=" + token), true);
+  assert.equal(initialAccountDialogOpen("#reset-password=" + token), true);
+  assert.equal(initialAccountDialogOpen("#unrelated"), false);
+  assert.equal(initialAccountDialogOpen(""), false);
 });

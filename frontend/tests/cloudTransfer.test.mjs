@@ -90,3 +90,42 @@ test("cloud download preserves cards-only drafts, pictures and manually resized 
   assert.equal(imported.ideaSlides[0].id,"s1");
   assert.equal(imported.slides[0].image,"data:image/png;base64,AAAA");
 });
+
+test("selective cloud restore downloads only the chosen project", async () => {
+  const fetched = [];
+  const library = [remote(idA), remote(idB), remote(idC)];
+  const selected = library.filter(entry => entry.id === idC);
+  const result = await collectMissingCloudProjects([local(idA)], selected, async id => {
+    fetched.push(id);
+    return {...remote(id), draft:local(id).draft};
+  });
+  assert.deepEqual(fetched, [idC], "unselected cloud projects must not be downloaded");
+  assert.deepEqual(result.incoming.map(project => project.id), [idC]);
+  assert.equal(result.incoming[0].draft.topic, idC);
+});
+
+test("restoring an existing ID never replaces the browser project", async () => {
+  const existing = local(idB);
+  existing.draft.topic = "Locally edited";
+  let requested = false;
+  const result = await collectMissingCloudProjects([existing], [remote(idB)], async () => {
+    requested = true;
+    return {...remote(idB), draft:{topic:"Older cloud version"}};
+  });
+  assert.equal(result.incoming.length, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(requested, false, "do not fetch or overwrite matching local ID");
+  assert.equal(existing.draft.topic, "Locally edited");
+});
+
+test("selective restore respects the local 40-project limit", async () => {
+  const full = Array.from({length:40}, (_,i) => local("existing-" + i));
+  let requested = false;
+  const result = await collectMissingCloudProjects(full, [remote(idC)], async () => {
+    requested = true;
+    return {...remote(idC), draft:local(idC).draft};
+  });
+  assert.equal(result.copied, 0);
+  assert.equal(result.skipped, 1);
+  assert.equal(requested, false);
+});

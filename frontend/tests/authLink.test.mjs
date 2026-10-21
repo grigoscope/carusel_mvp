@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink } from "../.tmp-tests/authLink.js";
+import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification } from "../.tmp-tests/authLink.js";
+import { syncAccountModal } from "../.tmp-tests/accountModalLifecycle.js";
 
 const token = "k9xZ_".repeat(9);
 
@@ -38,4 +39,30 @@ test("email link explicitly offers retry when accounts API is unavailable", () =
   assert.equal(mailLinkNeedsAccountRetry(link, true, false), true);
   assert.equal(mailLinkNeedsAccountRetry(link, true, true), false);
   assert.equal(mailLinkNeedsAccountRetry(null, true, false), false);
+});
+
+test("verification runs at app level once, independent of modal visibility", () => {
+  const link = parseAccountEmailLink("#verify-email=" + token);
+  assert.equal(shouldAttemptEmailVerification(link, false, null), false);
+  assert.equal(shouldAttemptEmailVerification(link, true, null), true);
+  assert.equal(shouldAttemptEmailVerification(link, true, token), false,
+    "StrictMode effect replay must not consume the token twice");
+  assert.equal(shouldAttemptEmailVerification({mode:"reset",token},true,null),false);
+  assert.equal(shouldAttemptEmailVerification(null,true,null),false);
+});
+
+test("account dialog stays open on repeated React effect setup", () => {
+  const calls = {show:0,close:0};
+  const node = {
+    open:false,
+    showModal() { calls.show++; this.open = true; },
+    close() { calls.close++; this.open = false; }
+  };
+  syncAccountModal(node, true);
+  syncAccountModal(node, true); // React StrictMode replays this effect.
+  assert.equal(node.open,true);
+  assert.deepEqual(calls,{show:1,close:0});
+  syncAccountModal(node,false);
+  syncAccountModal(node,false);
+  assert.deepEqual(calls,{show:1,close:1});
 });

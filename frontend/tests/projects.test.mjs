@@ -335,6 +335,7 @@ test("favorites persist and dashboard sorting does not mutate project collection
   two.draft.topic="Альфа"; two.createdAt=10; two.updatedAt=12;
   three.draft.topic="Beta"; three.createdAt=7; three.updatedAt=9;
   const starred = setProjectFavorite(three,true);
+  starred.updatedAt=9;
   const projects=[one,two,starred];
   assert.deepEqual(filterAndSortProjects(projects,"",false,"updated").map(p=>p.id),
     [two.id,starred.id,one.id]);

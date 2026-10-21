@@ -122,6 +122,26 @@ export default function App() {
     height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
+  // Email links can navigate to an already mounted SPA without reloading
+  // React (hash-only navigation). Pick those links up as well as initial ones.
+  useEffect(() => {
+    const onAccountEmailHashChange = () => {
+      const incoming = parseAccountEmailLink(window.location.hash);
+      if (!incoming) return;
+      // A previously attempted one-use token must not be submitted twice.
+      // Reopen the existing result instead of leaving the verification UI busy.
+      if (incoming.mode === "verify" && verificationAttemptRef.current === incoming.token) {
+        setAccountDialogOpen(true);
+        return;
+      }
+      setEmailVerificationError("");
+      setEmailLink(incoming);
+      setAccountDialogOpen(true);
+    };
+    window.addEventListener("hashchange", onAccountEmailHashChange);
+    return () => window.removeEventListener("hashchange", onAccountEmailHashChange);
+  }, []);
+
   // Preserve the one-use fragment while the account backend is unavailable:
   // reloading the page must not silently discard the user's email link.
   // Once the API is ready, the parent owns the link and clears it from URL.

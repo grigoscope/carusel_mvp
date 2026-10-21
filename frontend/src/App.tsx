@@ -18,7 +18,7 @@ import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
+import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -381,6 +381,20 @@ export default function App() {
 
   function deleteIdeaSlide(id: string): void {
     setDraft(old=>({...old,ideaSlides:removeIdeaCard(old.ideaSlides,id)}));
+  }
+
+  function reorderIdeaSlide(id: string, direction: -1 | 1): void {
+    setDraft(old => ({...old,ideaSlides:moveIdeaCard(old.ideaSlides,id,direction)}));
+  }
+
+  function applyBlankStructure(preset: typeof composerPresets[number]["id"]): void {
+    if (ideaSlides.length !== 2 || slides.length > 0) return;
+    setDraft(old => ({
+      ...old,
+      ideaSlides: applyComposerPreset(old.ideaSlides,preset,createLocalId)
+    }));
+    setError("");
+    setNotice("Структура добавлена. Теперь заполни заголовки слайдов.");
   }
 
   function addEditorSlide(): void {
@@ -1227,6 +1241,24 @@ export default function App() {
               </div>
               {step === 0 && <div className="section">
                   <p className="composer-intro">Обложка и финал уже на месте. Добавляй новые слайды между любыми карточками и проверяй результат во вкладке «Превью».</p>
+                  <section className="composer-preset-section" aria-label="Быстрые структуры карусели">
+                    <h3>Начать со структуры</h3>
+                    <p>Добавим пустые карточки с подсказками. Тексты и факты остаются за тобой.</p>
+                    <div className="composer-preset-grid">
+                      {composerPresets.map(preset => (
+                        <button type="button" key={preset.id} className="composer-preset-button"
+                          disabled={ideaSlides.length !== 2 || slides.length > 0}
+                          onClick={() => applyBlankStructure(preset.id)}>
+                          <strong>{preset.name}</strong><small>{preset.description}</small>
+                        </button>
+                      ))}
+                    </div>
+                    {(ideaSlides.length !== 2 || slides.length > 0) &&
+                      <small className="composer-preset-hint">
+                        Для сохранности черновика структуры доступны только до добавления слайдов.
+                        Отменить последнее действие можно через Ctrl+Z.
+                      </small>}
+                  </section>
                   <div className="composer-stack" aria-label="Последовательность слайдов">
                     {ideaSlides.map((slide, index) => (
                       <div className="composer-stack-entry" key={slide.id}>
@@ -1246,6 +1278,10 @@ export default function App() {
                           platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
                           theme={theme} handle={handle}
                           onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
+                          onMoveUp={slide.role === "content" && index > 1
+                            ? () => reorderIdeaSlide(slide.id,-1) : undefined}
+                          onMoveDown={slide.role === "content" && index < ideaSlides.length-2
+                            ? () => reorderIdeaSlide(slide.id,1) : undefined}
                           onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
                       </div>
                     ))}

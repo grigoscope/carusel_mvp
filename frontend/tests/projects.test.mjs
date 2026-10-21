@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canProceed, createProject, emptyDraft, persistProjects, readProjects, sanitizeDraft } from "../.tmp-tests/projectStore.js";
+import { canProceed, createProject, duplicateLocalProject, emptyDraft, persistProjects, readProjects, sanitizeDraft, searchLocalProjects } from "../.tmp-tests/projectStore.js";
 
 const saved = new Map();
 globalThis.localStorage = {
@@ -251,4 +251,61 @@ test("old rendered outline projects keep their slide images and become editable 
   assert.equal(project.slides[0].image,"data:image/png;base64,AAAA");
   assert.equal(project.slides[0].imageScale,1.1);
   assert.equal(project.compositionMode,"cards");
+});
+
+test("duplicated carousel has independent slide IDs but preserves art and formatting", () => {
+  const original = createProject();
+  original.draft.topic = "Редактор";
+  const image = "data:image/png;base64,AAAA";
+  original.draft.ideaSlides[0].id = "cover-id";
+  original.draft.ideaSlides[0].title = "Пять советов";
+  original.draft.slides = [
+    {id:"cover-id",order:1,role:"cover",eyebrow:"ТЕМА",title:"Пять советов",
+      body:"Полезный текст",image,imageMode:"illustration",imageScale:1.05,
+      textBlocks:{title:{x:.17,y:.3,width:.71,fontScale:2.2}}}
+  ];
+  const copy = duplicateLocalProject(original);
+  assert.notEqual(copy.id,original.id);
+  assert.match(copy.draft.topic,/\\(копия\\)$/);
+  assert.notEqual(copy.draft.slides[0].id,original.draft.slides[0].id);
+  assert.equal(copy.draft.ideaSlides[0].id,copy.draft.slides[0].id,
+    "planner and editor must reference the same copied slide");
+  assert.equal(copy.draft.slides[0].image,image);
+  assert.equal(copy.draft.slides[0].imageScale,1.05);
+  assert.equal(copy.draft.slides[0].textBlocks.title.fontScale,2.2);
+  copy.draft.slides[0].textBlocks.title.fontScale = .7;
+  copy.draft.ideaSlides[0].title = "Изменено в копии";
+  assert.equal(original.draft.slides[0].textBlocks.title.fontScale,2.2);
+  assert.equal(original.draft.ideaSlides[0].title,"Пять советов");
+});
+
+test("multiple duplicates have distinct project/slide IDs and persist separately", () => {
+  saved.clear();
+  const original = createProject();
+  original.draft.topic = "A".repeat(180);
+  const first = duplicateLocalProject(original);
+  const second = duplicateLocalProject(original);
+  assert.equal(first.draft.topic.length, 180);
+  assert.equal(new Set([original.id,first.id,second.id]).size,3);
+  assert.equal(new Set([original.draft.ideaSlides[0].id,
+    first.draft.ideaSlides[0].id,second.draft.ideaSlides[0].id]).size,3);
+  assert.equal(persistProjects([original,first,second]),true);
+  const stored = readProjects();
+  assert.equal(stored.length,3);
+  assert.equal(stored[1].draft.topic,first.draft.topic);
+  assert.notEqual(stored[1].draft.ideaSlides[0].id,stored[0].draft.ideaSlides[0].id);
+});
+
+test("local project search trims query, ignores case and never mutates projects", () => {
+  const a = createProject(), b = createProject(), c = createProject();
+  a.draft.topic = "Python: Backend";
+  b.draft.topic = "Путешествия";
+  c.draft.topic = "backend в Go";
+  const projects = [a,b,c];
+  assert.deepEqual(searchLocalProjects(projects,"  BACKEND  ").map(p=>p.id),[a.id,c.id]);
+  assert.deepEqual(searchLocalProjects(projects,"ПУТЕШ").map(p=>p.id),[b.id]);
+  assert.deepEqual(searchLocalProjects(projects,"нет").map(p=>p.id),[]);
+  assert.equal(searchLocalProjects(projects," "),projects,
+    "empty search returns original collection unchanged");
+  assert.deepEqual(projects.map(p=>p.draft.topic),["Python: Backend","Путешествия","backend в Go"]);
 });

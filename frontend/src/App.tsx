@@ -18,8 +18,8 @@ import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
 import { reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
-import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, readProjects, searchLocalProjects } from "./projectStore";
-import type { Draft, LocalProject } from "./projectStore";
+import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
+import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2;
@@ -37,7 +37,11 @@ function downloadBlob(blob: Blob, filename: string): void {
 export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectSearch, setProjectSearch] = useState("");
-  const visibleProjects = searchLocalProjects(projects, projectSearch);
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [projectSort, setProjectSort] = useState<ProjectSort>("updated");
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [projectNameInput, setProjectNameInput] = useState("");
+  const visibleProjects = filterAndSortProjects(projects, projectSearch, favoriteOnly, projectSort);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
   const {
@@ -235,6 +239,34 @@ export default function App() {
     } catch {
       setError("Не удалось создать проект. Попробуй ещё раз.");
     }
+  }
+
+  function updateSavedProject(updated: LocalProject, noticeMessage: string): void {
+    const next = projects.map(item => item.id === updated.id ? updated : item);
+    if (!persistProjects(next)) {
+      setStorageWarning(true);
+      setError("Не удалось сохранить изменения: не хватает места в браузере.");
+      return;
+    }
+    setProjects(next);
+    setError("");
+    setNotice(noticeMessage);
+    setEditingProjectId(null);
+  }
+
+  function saveProjectName(project: LocalProject): void {
+    try {
+      updateSavedProject(renameLocalProject(project, projectNameInput),
+        "Название обновлено. Тексты слайдов не изменились.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Некорректное название.");
+    }
+  }
+
+  function toggleProjectFavorite(project: LocalProject): void {
+    const favorite = !project.draft.favorite;
+    updateSavedProject(setProjectFavorite(project, favorite),
+      favorite ? "Добавлено в избранное." : "Удалено из избранного.");
   }
 
   function duplicateProject(project: LocalProject): void {
@@ -1005,12 +1037,28 @@ export default function App() {
                 {projectSearch && <button type="button" className="projects-search-clear"
                   onClick={() => setProjectSearch("")}>Сбросить</button>}
               </div>
+              <div className="projects-controls">
+                <label className="projects-favorites-filter">
+                  <input type="checkbox" checked={favoriteOnly}
+                    onChange={event => setFavoriteOnly(event.target.checked)}/>
+                  Только избранное
+                </label>
+                <label className="projects-sort-label">
+                  Сортировка
+                  <select value={projectSort} onChange={event =>
+                    setProjectSort(event.target.value as ProjectSort)}>
+                    <option value="updated">Недавно изменённые</option>
+                    <option value="created">Недавно созданные</option>
+                    <option value="name">По названию</option>
+                  </select>
+                </label>
+              </div>
             </div>
             {visibleProjects.length ? <div className="project-grid">
               {visibleProjects.map(project => (
                 <article key={project.id} className="project-card">
                   <button className="project-open" type="button" onClick={() => openProject(project)}
-                    aria-label={"Открыть проект " + (project.draft.topic || "Без названия")}>
+                    aria-label={"Открыть проект " + projectDisplayName(project)}>
                     <span className="project-art" style={{
                       background: themes[project.draft.theme].gradient
                         ? `linear-gradient(135deg, ${themes[project.draft.theme].gradient!.from}, ${themes[project.draft.theme].gradient!.to})`
@@ -1018,23 +1066,44 @@ export default function App() {
                       color: themes[project.draft.theme].foreground
                     }}>
                       <span className="project-art-label">SWIPELAB</span>
-                      <strong>{project.draft.topic || "Новая идея"}</strong>
+                      <strong>{projectDisplayName(project)}</strong>
                       <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
                     </span>
                     <span className="project-info">
-                      <strong>{project.draft.topic || "Без названия"}</strong>
+                      <strong>{projectDisplayName(project)}</strong>
                       <small>{project.draft.slides.length ? "Готов к редактированию" : "Черновик"} ·
                         {" "}Изменён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</small>
                     </span>
                   </button>
+                  {editingProjectId === project.id && <form className="project-rename-form"
+                    onSubmit={event => {event.preventDefault();saveProjectName(project);}}>
+                    <label htmlFor={"rename-" + project.id}>Название проекта</label>
+                    <input id={"rename-" + project.id} value={projectNameInput} autoFocus
+                      maxLength={80} required onChange={event => setProjectNameInput(event.target.value)}/>
+                    <div className="project-rename-buttons">
+                      <button className="btn btn-primary" type="submit">Сохранить</button>
+                      <button className="btn" type="button" onClick={() => setEditingProjectId(null)}>
+                        Отмена
+                      </button>
+                    </div>
+                  </form>}
                   <div className="project-actions">
+                    <button type="button" className="project-favorite"
+                      aria-pressed={!!project.draft.favorite}
+                      onClick={() => toggleProjectFavorite(project)}>
+                      {project.draft.favorite ? "★ Избранное" : "☆ В избранное"}
+                    </button>
+                    <button type="button" className="project-rename" onClick={() => {
+                      setEditingProjectId(project.id);
+                      setProjectNameInput(projectDisplayName(project));
+                    }}>Переименовать</button>
                     <button className="project-duplicate" type="button"
                       disabled={projects.length >= 40} onClick={() => duplicateProject(project)}
-                      aria-label={"Создать копию проекта " + (project.draft.topic || "Без названия")}>
+                      aria-label={"Создать копию проекта " + projectDisplayName(project)}>
                       Дублировать
                     </button>
                     <button className="project-delete" type="button" onClick={() => deleteProject(project)}
-                      aria-label={"Удалить проект " + (project.draft.topic || "Без названия")}>
+                      aria-label={"Удалить проект " + projectDisplayName(project)}>
                       Удалить
                     </button>
                   </div>
@@ -1046,8 +1115,12 @@ export default function App() {
               </button>}
             </div> : (
               <div className="projects-no-matches" role="status">
-                <p>Ничего не нашлось по запросу «{projectSearch.trim()}».</p>
-                <button type="button" className="btn" onClick={() => setProjectSearch("")}>
+                <p>{favoriteOnly
+                  ? "Среди избранного ничего не найдено."
+                  : "Ничего не нашлось по запросу «" + projectSearch.trim() + "»."}</p>
+                <button type="button" className="btn" onClick={() => {
+                  setProjectSearch(""); setFavoriteOnly(false);
+                }}>
                   Показать все проекты
                 </button>
               </div>

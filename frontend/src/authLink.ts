@@ -22,6 +22,20 @@ export function mailLinkNeedsAccountRetry(
   return link !== null && checked && !enabled;
 }
 
+/** Hash-only navigation into a mounted SPA must still trigger email actions. */
+export function watchAccountEmailLinks(
+  target: EventTarget,
+  currentFragment: () => string,
+  onLink: (link: AccountEmailLink) => void
+): () => void {
+  const onHashChange = () => {
+    const link = parseAccountEmailLink(currentFragment());
+    if (link) onLink(link);
+  };
+  target.addEventListener("hashchange", onHashChange);
+  return () => target.removeEventListener("hashchange", onHashChange);
+}
+
 /** One-use email confirmation must not depend on the dialog's lifecycle. */
 export function shouldAttemptEmailVerification(
   link: AccountEmailLink | null,

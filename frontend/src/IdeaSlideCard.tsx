@@ -13,11 +13,13 @@ interface Props {
   handle: string;
   onChange: (field:"title"|"body"|"eyebrow",value:string)=>void;
   onDelete?:()=>void;
+  onMoveUp?:()=>void;
+  onMoveDown?:()=>void;
 }
 
 /** Reusable per-card edit/preview switch. Preview uses exactly the export Canvas. */
 export function IdeaSlideCard({
-  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete
+  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete,onMoveUp,onMoveDown
 }:Props){
   const [preview,setPreview]=useState(false);
   const canvasRef=useRef<HTMLCanvasElement>(null);
@@ -41,6 +43,13 @@ export function IdeaSlideCard({
         </div>
       </div>
       <div className="composer-card-actions">
+        {slide.role === "content" && <div className="composer-move-controls" role="group"
+          aria-label={"Изменить порядок: "+label}>
+          <button type="button" disabled={!onMoveUp} onClick={onMoveUp}
+            aria-label={"Поднять "+label+" выше"} title="Переместить вверх">↑</button>
+          <button type="button" disabled={!onMoveDown} onClick={onMoveDown}
+            aria-label={"Опустить "+label+" ниже"} title="Переместить вниз">↓</button>
+        </div>}
         {onDelete && <button type="button" className="composer-remove" onClick={onDelete}
           aria-label={"Удалить "+label}>Удалить</button>}
         <div className="composer-switch" role="group" aria-label={"Режим "+label}>

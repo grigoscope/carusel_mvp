@@ -291,6 +291,7 @@ export default function App() {
       return;
     }
     setProjects(next);
+    setStorageWarning(false);
     setError("");
     setNotice(noticeMessage);
     setEditingProjectId(null);
@@ -326,6 +327,7 @@ export default function App() {
         return;
       }
       setProjects(updated);
+      setStorageWarning(false);
       setProjectSearch("");
       setError("");
       setNotice("Копия проекта создана. Оригинал не изменён.");
@@ -345,9 +347,16 @@ export default function App() {
   }
 
   function deleteProject(project: LocalProject): void {
-    if (!window.confirm("Удалить проект «" + (project.draft.topic || "Без названия") +
+    if (!window.confirm("Удалить проект «" + projectDisplayName(project) +
       "»? Это действие нельзя отменить.")) return;
-    setProjects(previous => previous.filter(item => item.id !== project.id));
+    const updated = projects.filter(item => item.id !== project.id);
+    if (!persistProjects(updated)) {
+      setStorageWarning(true);
+      setError("Не удалось сохранить удаление. Попробуй ещё раз.");
+      return;
+    }
+    setProjects(updated);
+    setStorageWarning(false);
     if (projectId === project.id) {
       setProjectId(null);
       resetDraft(emptyDraft());

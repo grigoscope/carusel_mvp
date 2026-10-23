@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.main import app
 from app.database import Base, LoginSession, StoredProject, get_db, utc_timestamp
 from app import account_security as security
+from app.account_security import send_account_email as real_send_account_email
 
 @pytest.fixture
 def client(monkeypatch):
@@ -446,3 +447,89 @@ def test_public_account_endpoints_fail_closed_before_environment_ready(client, m
         assert client.get("/api/v1/features").json()["accounts_enabled"] is False
     finally:
         app.dependency_overrides[get_db] = original
+
+
+def test_resend_delivery_over_https_can_verify_account(client, monkeypatch):
+    """Exercise the real Resend request construction with a fake HTTP response."""
+    import json
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", "re_test-account-send-123456")
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "sqlite:///dev-test.db")
+    requests = []
+
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(security, "urlopen", fake_urlopen)
+    monkeypatch.setattr(security, "send_account_email", real_send_account_email)
+
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is True
+    created = client.post("/api/v1/auth/register", json={
+        "email": "resend@example.test", "password": PASSWORD,
+    })
+    assert created.status_code == 202, created.text
+    assert len(requests) == 1
+
+    request, timeout = requests[0]
+    assert request.full_url == "https://api.resend.com/emails"
+    assert request.get_method() == "POST"
+    assert timeout == 12
+    assert request.get_header("Authorization") == "Bearer re_test-account-send-123456"
+    payload = json.loads(request.data)
+    assert payload["from"] == "SwipeLab <verify@example.test>"
+    assert payload["to"] == ["resend@example.test"]
+    assert "verify-email=" in payload["text"]
+    token = payload["text"].split("#verify-email=", 1)[1].split()[0]
+    assert client.post("/api/v1/auth/verify-email", json={"token": token}).status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 200
+
+
+def test_resend_http_error_fails_closed_without_credentials_or_token_leak(monkeypatch):
+    from urllib.error import HTTPError
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", "re_test-account-send-123456")
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://swipelab-staging.onrender.com")
+    assert security.email_ready() is True
+
+    def fail(*args, **kwargs):
+        raise HTTPError("https://api.resend.com/emails", 422,
+                        "invalid sender", {}, None)
+
+    monkeypatch.setattr(security, "urlopen", fail)
+    with pytest.raises(HTTPException) as failed:
+        real_send_account_email("somebody@example.test", "reset", "private-reset-token")
+    assert failed.value.status_code == 503
+    assert "private-reset-token" not in str(failed.value.detail)
+    assert "re_test-account-send-123456" not in str(failed.value.detail)
+
+
+def test_resend_incomplete_configuration_cannot_advertise_public_auth(client, monkeypatch):
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "postgresql+psycopg://u:p@example.invalid/db")
+    monkeypatch.setenv("CARUSEL_AUTH_RATE_SECRET", "a" * 48)
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://swipelab-staging.onrender.com")
+    monkeypatch.setenv("CARUSEL_TRUSTED_ORIGINS", "https://swipelab-staging.onrender.com")
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.delenv("CARUSEL_RESEND_API_KEY", raising=False)
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", "re_test-account-send-123456")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is True
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "http://swipelab-staging.onrender.com")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False

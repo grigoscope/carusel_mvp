@@ -427,3 +427,19 @@ def test_public_account_flag_fails_closed_until_db_mail_tls_and_origin_ready(cli
     monkeypatch.setenv("CARUSEL_AUTH_RATE_SECRET", "a" * 48)
     monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "0")
     assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+
+
+def test_public_account_endpoints_fail_closed_before_environment_ready(client, monkeypatch):
+    """An accidental public flag cannot bypass the real DB dependency guard."""
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "postgresql+psycopg://fake:fake@example.invalid/test")
+    monkeypatch.delenv("CARUSEL_AUTH_RATE_SECRET", raising=False)
+    original = app.dependency_overrides.pop(get_db)
+    try:
+        assert client.get("/api/v1/auth/me").status_code == 503
+        assert client.get("/api/v1/projects").status_code == 503
+        assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    finally:
+        app.dependency_overrides[get_db] = original

@@ -36,3 +36,18 @@ class ProjectView(BaseModel):
 
 class ProjectDetail(ProjectView):
     draft: dict[str, Any]
+
+class EmailRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+
+
+class TokenPayload(BaseModel):
+    token: str = Field(min_length=32, max_length=256)
+
+
+class ResetPasswordPayload(TokenPayload):
+    password: str = Field(min_length=12, max_length=128)
+
+
+class MessageView(BaseModel):
+    message: str

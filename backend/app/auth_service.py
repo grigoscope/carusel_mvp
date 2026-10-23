@@ -66,7 +66,7 @@ def require_session(request: Request, db: Session) -> tuple[Account, LoginSessio
     if active is None or active.expires_at <= utc_timestamp():
         raise HTTPException(status_code=401, detail="Сессия истекла")
     account = db.get(Account, active.account_id)
-    if account is None:
+    if account is None or account.email_verified_at is None:
         raise HTTPException(status_code=401, detail="Требуется вход в аккаунт")
     return account, active
 

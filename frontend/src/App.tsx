@@ -5,8 +5,9 @@ import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
 import { AccountDialog } from "./AccountDialog";
+import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks, type AccountEmailLink } from "./authLink";
 import {
-  accountFeatureAvailable, currentAccount, logoutAccount,
+  accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
   listCloudProjects, getCloudProject, storeCloudProject,
   type Account
 } from "./accountApi";
@@ -58,8 +59,21 @@ export default function App() {
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [accountsAvailable, setAccountsAvailable] = useState(false);
+  const [accountFeatureChecked, setAccountFeatureChecked] = useState(false);
+  const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
-  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [emailVerificationError, setEmailVerificationError] = useState("");
+  const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
+  // Prevent replaying one-time verification during React StrictMode effect replays.
+  const verificationAttemptRef = useRef<string | null>(null);
+  // Capture the mail link before any child effect can clear the URL fragment.
+  // The parent owns deep links, including modal visibility and credentials.
+  const [emailLink, setEmailLink] = useState<AccountEmailLink | null>(
+    () => parseAccountEmailLink(window.location.hash)
+  );
+  const [accountDialogOpen, setAccountDialogOpen] = useState(() =>
+    initialAccountDialogOpen(window.location.hash)
+  );
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
@@ -108,14 +122,46 @@ export default function App() {
     height: `${selectedTextRect.height / dimensions.height * 100}%`
   } : undefined;
 
-  // Account APIs are opt-in. Keep the local editor unchanged until the server
-  // explicitly advertises a configured account service.
+  // Email links can navigate to an already mounted SPA without reloading
+  // React (hash-only navigation). Pick those links up as well as initial ones.
+  useEffect(() => watchAccountEmailLinks(
+    window, () => window.location.hash, incoming => {
+      // A previously attempted one-use token must not be submitted twice.
+      // Reopen the existing result instead of leaving the verification UI busy.
+      if (incoming.mode === "verify" && verificationAttemptRef.current === incoming.token) {
+        setAccountDialogOpen(true);
+        return;
+      }
+      setEmailVerificationError("");
+      setEmailLink(incoming);
+      setAccountDialogOpen(true);
+    }
+  ), []);
+
+  // Preserve the one-use fragment while the account backend is unavailable:
+  // reloading the page must not silently discard the user's email link.
+  // Once the API is ready, the parent owns the link and clears it from URL.
+  useEffect(() => {
+    if (!emailLink || !accountsAvailable) return;
+    window.history.replaceState(window.history.state, "",
+      window.location.pathname + window.location.search);
+  }, [emailLink, accountsAvailable]);
+
+  // Only offer accounts when the opted-in backend is genuinely available.
+  // A mail link gets a visible retry action if API/SMTP are not running.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const available = await accountFeatureAvailable();
-      if (cancelled || !available) return;
-      setAccountsAvailable(true);
+      if (cancelled) return;
+      setAccountFeatureChecked(true);
+      setAccountsAvailable(available);
+      if (!available) return;
+      if (emailLink) {
+        // Do not overwrite a freshly verified session with stale /auth/me.
+        setAccountDialogOpen(true);
+        return;
+      }
       try {
         const current = await currentAccount();
         if (!cancelled) setAccount(current);
@@ -124,7 +170,38 @@ export default function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [accountFeatureRetry]);
+
+  // Verify email and create a session at app level regardless of modal state.
+  useEffect(() => {
+    if (!emailLink || !shouldAttemptEmailVerification(
+      emailLink, accountsAvailable, verificationAttemptRef.current
+    )) return;
+    const token = emailLink.token;
+    verificationAttemptRef.current = token;
+    setEmailVerificationBusy(true);
+    setEmailVerificationError("");
+    setAccountDialogOpen(true);
+    void (async () => {
+      try {
+        // Verifying the token also creates an HttpOnly login session.
+        const signedIn = await verifyEmail(token);
+        setAccount(signedIn);
+        setEmailLink(null);
+        setAccountDialogOpen(true);
+        setNotice("Почта подтверждена — ты уже вошёл в аккаунт.");
+      } catch (cause) {
+        setEmailVerificationError(
+          cause instanceof AccountError && cause.status === 400
+            ? "Ссылка уже использована или срок действия истёк. Запроси новую ссылку подтверждения."
+            : cause instanceof Error ? cause.message : "Не удалось подтвердить почту."
+        );
+        setAccountDialogOpen(true);
+      } finally {
+        setEmailVerificationBusy(false);
+      }
+    })();
+  }, [accountsAvailable, emailLink]);
 
   // Every project maintains its own draft, including per-slide images and theme.
   useEffect(() => {
@@ -887,14 +964,34 @@ export default function App() {
       <PremiumDialog open={premiumOpen} onClose={() => setPremiumOpen(false)} />
       {accountsAvailable && <AccountDialog
         open={accountDialogOpen}
+        emailLink={emailLink}
         onClose={() => setAccountDialogOpen(false)}
         account={account}
-        onAuthenticated={setAccount}
+        emailVerificationBusy={emailVerificationBusy}
+        emailVerificationError={emailVerificationError}
+        onAuthenticated={signedIn => {
+          setAccount(signedIn);
+          setEmailLink(null);
+        }}
+        onSessionInvalidated={() => setAccount(null)}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
         onImport={importFromAccount}
         localCount={projects.length}
       />}
+      {mailLinkNeedsAccountRetry(emailLink, accountFeatureChecked, accountsAvailable) && (
+        <div className="auth-mail-unavailable" role="alert">
+          <div>
+            <strong>Ссылка из письма получена, но аккаунты пока недоступны.</strong>
+            <p>Запусти FastAPI с тестовой базой и SMTP или проверь
+              <code>/api/v1/features</code>. Ссылка сохранена — заново открывать письмо не нужно.</p>
+          </div>
+          <button type="button" className="btn" onClick={() => {
+            setAccountFeatureChecked(false);
+            setAccountFeatureRetry(value => value + 1);
+          }}>Повторить проверку</button>
+        </div>
+      )}
       {(storageWarning || error || notice) && (
         <div className={"app-toast " + (storageWarning || error ? "toast-error" : "toast-success")}
           role={storageWarning || error ? "alert" : "status"} aria-live={storageWarning || error ? "assertive" : "polite"}>

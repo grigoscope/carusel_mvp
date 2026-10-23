@@ -41,9 +41,11 @@ async function send<T>(path: string, init: RequestInit = {}, mutation = false): 
   }
   if (!response.ok) {
     const friendly: Record<number, string> = {
-      400: "Проверь введённые данные.",
+      400: path === "/auth/verify-email" || path === "/auth/reset-password"
+        ? "Ссылка недействительна, истекла или уже использована."
+        : "Проверь введённые данные.",
       401: "Неверная почта или пароль, либо сессия истекла.",
-      403: "Сессия изменилась. Обнови страницу и попробуй снова.",
+      403: "Доступ запрещён. Возможно, нужно подтвердить почту.",
       404: "Проект недоступен.",
       409: "Такой email или проект уже существует, либо достигнут лимит.",
       412: "Копия проекта уже появилась в облаке. Проверь список перед повторной попыткой.",
@@ -75,9 +77,35 @@ export async function currentAccount(): Promise<Account | null> {
   }
 }
 
-export function registerAccount(email: string, password: string): Promise<Account> {
-  return send<Account>("/auth/register", {
+export interface MailActionResult { message: string }
+
+export function registerAccount(email: string, password: string): Promise<MailActionResult> {
+  return send<MailActionResult>("/auth/register", {
     method: "POST", body: JSON.stringify({ email, password })
+  });
+}
+
+export function resendVerification(email: string): Promise<MailActionResult> {
+  return send<MailActionResult>("/auth/resend-verification", {
+    method: "POST", body: JSON.stringify({ email })
+  });
+}
+
+export function requestPasswordReset(email: string): Promise<MailActionResult> {
+  return send<MailActionResult>("/auth/request-password-reset", {
+    method: "POST", body: JSON.stringify({ email })
+  });
+}
+
+export function verifyEmail(token: string): Promise<Account> {
+  return send<Account>("/auth/verify-email", {
+    method: "POST", body: JSON.stringify({ token })
+  });
+}
+
+export function resetPassword(token: string, password: string): Promise<MailActionResult> {
+  return send<MailActionResult>("/auth/reset-password", {
+    method: "POST", body: JSON.stringify({ token, password })
   });
 }
 

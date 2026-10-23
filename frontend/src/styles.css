@@ -1051,3 +1051,37 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .account-panel { padding: 24px 19px; }
   .account-panel h2 { margin-top: 21px; }
 }
+
+.account-auth-links {
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 14px 0 3px;
+}
+.account-auth-links button {
+  background: none; border: 0; padding: 4px 0; font-size: 11px;
+  color: #805d48; cursor: pointer; text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.account-auth-links button:disabled {opacity:.35;cursor:default}
+.account-auth-links button:focus-visible {
+  outline: 2px solid #ad7957; outline-offset: 2px;
+}
+
+.auth-mail-unavailable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 24px;
+  background: #fff6ef;
+  border: 1px solid #dfbfa7;
+  color: #765242;
+  border-radius: 14px;
+  margin: 14px auto;
+  max-width: 920px;
+}
+.auth-mail-unavailable div { flex: 1 1 260px; }
+.auth-mail-unavailable strong { font-size: 14px; }
+.auth-mail-unavailable p { font-size: 12px; margin: 7px 0 0; line-height: 1.55; }
+.auth-mail-unavailable code { font-size: 11px; }
+.auth-mail-unavailable button { align-self: center; white-space: nowrap; }

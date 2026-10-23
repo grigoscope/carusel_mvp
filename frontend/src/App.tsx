@@ -1536,7 +1536,7 @@ export default function App() {
                       ? `linear-gradient(135deg, ${themes[name].gradient.from}, ${themes[name].gradient.to})`
                       : themes[name].background, color: themes[name].foreground
                   }}>Aa<span style={{ background: themes[name].accent }} /></span>
-                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial", latte: "Latte", clay: "Clay", sage: "Sage", sunset: "Sunset", ocean: "Ocean", aurora: "Aurora" } as Record<ThemeName, string>)[name]}</strong>
+                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial", latte: "Latte", clay: "Clay", sage: "Sage", sunset: "Sunset", ocean: "Ocean", aurora: "Aurora", noir: "Noir", blush: "Blush", forest: "Forest", frost: "Frost" } as Record<ThemeName, string>)[name]}</strong>
                 </button>
               ))}
             </div>

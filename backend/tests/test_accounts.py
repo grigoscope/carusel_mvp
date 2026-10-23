@@ -184,8 +184,11 @@ def test_account_features_hidden_until_explicit_local_enablement(client, monkeyp
         assert client.get("/api/v1/projects").status_code == 503
     finally:
         app.dependency_overrides[get_db] = override
+    # The public rollout flag alone is intentionally insufficient. In production
+    # we also require PostgreSQL, HTTPS origin, SMTP TLS and a rate-limit secret.
+    # The complete positive/negative production matrix is tested separately.
     monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
-    assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": False}
     monkeypatch.delenv("CARUSEL_ACCOUNTS_PUBLIC_READY", raising=False)
     monkeypatch.delenv("CARUSEL_ENV", raising=False)
 

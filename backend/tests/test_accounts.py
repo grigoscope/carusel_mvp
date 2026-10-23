@@ -498,7 +498,7 @@ def test_resend_delivery_over_https_can_verify_account(client, monkeypatch):
     assert client.get("/api/v1/auth/me").status_code == 200
 
 
-def test_resend_http_error_fails_closed_without_credentials_or_token_leak(monkeypatch):
+def test_resend_http_error_fails_closed_without_credentials_or_token_leak(monkeypatch, caplog):
     from urllib.error import HTTPError
     from fastapi import HTTPException
 
@@ -519,6 +519,62 @@ def test_resend_http_error_fails_closed_without_credentials_or_token_leak(monkey
     assert failed.value.status_code == 503
     assert "private-reset-token" not in str(failed.value.detail)
     assert "re_test-account-send-123456" not in str(failed.value.detail)
+    assert "Resend delivery failed: http_status=422" in caplog.text
+    assert "private-reset-token" not in caplog.text
+    assert "somebody@example.test" not in caplog.text
+    assert "re_test-account-send-123456" not in caplog.text
+    assert "invalid sender" not in caplog.text
+
+
+def test_resend_transport_error_logs_type_not_sensitive_details(monkeypatch, caplog):
+    from urllib.error import URLError
+    from fastapi import HTTPException
+
+    fake_key = "re_private-simulated-api-key"
+    fake_token = "private-email-verification-token"
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", fake_key)
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://swipelab-staging.onrender.com")
+
+    def fail(*args, **kwargs):
+        # URL error reasons may include user data, so never log the reason text.
+        raise URLError("network error: " + fake_key + " " + fake_token)
+
+    monkeypatch.setattr(security, "urlopen", fail)
+    with pytest.raises(HTTPException) as failed:
+        real_send_account_email("private-user@example.test", "verify", fake_token)
+    assert failed.value.status_code == 503
+    assert failed.value.detail == "Письмо пока не удалось отправить"
+    assert "transport=URLError reason_type=str" in caplog.text
+    for secret in (fake_key, fake_token, "private-user@example.test", "network error"):
+        assert secret not in caplog.text
+
+
+def test_resend_unexpected_http_status_logs_only_number(monkeypatch, caplog):
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", "re_test-account-send-123456")
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://swipelab-staging.onrender.com")
+
+    class FakeResponse:
+        status = 503
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(security, "urlopen", lambda *args, **kwargs: FakeResponse())
+    with pytest.raises(HTTPException) as failed:
+        real_send_account_email("private-user@example.test", "verify", "private-token")
+    assert failed.value.status_code == 503
+    assert "unexpected_http_status=503" in caplog.text
+    assert "private-user@example.test" not in caplog.text
+    assert "private-token" not in caplog.text
 
 
 def test_resend_incomplete_configuration_cannot_advertise_public_auth(client, monkeypatch):

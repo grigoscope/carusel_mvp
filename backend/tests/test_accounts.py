@@ -15,6 +15,9 @@ from app.account_security import send_account_email as real_send_account_email
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
+    monkeypatch.delenv("CARUSEL_EMAIL_PROVIDER", raising=False)
+    monkeypatch.delenv("CARUSEL_RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("CARUSEL_EMAIL_FROM", raising=False)
     monkeypatch.delenv("CARUSEL_ENV", raising=False)
     # Developer machines may export trusted origins for the local Vite proxy.
     # Tests must not inherit that deployment-specific allowlist.

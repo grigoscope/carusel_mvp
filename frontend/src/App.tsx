@@ -1268,7 +1268,9 @@ export default function App() {
               </button>
               <div className="ai-entry-wrap">
                 <button type="button" className="ai-entry-button" onClick={() => {
-                  setAiHintOpen(false);setAiDialogOpen(true);
+                  setAiHintOpen(false);
+                  if(account?.plan==="premium")setAiDialogOpen(true);
+                  else setPremiumOpen(true);
                 }} aria-label="Создать карусель с ИИ — Premium" title="Создать карусель с ИИ">
                   <Icon name="mic" size={21}/>
                   <span className="ai-entry-premium"><Icon name="sparkles" size={11}/> PRO</span>

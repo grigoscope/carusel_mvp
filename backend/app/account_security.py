@@ -5,12 +5,15 @@ persisted in throttle keys. All authentication flows are opt-in.
 """
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import smtplib
 import ssl
 from email.message import EmailMessage
 from urllib.parse import quote
+from urllib.request import Request as UrlRequest, urlopen
+from urllib.error import HTTPError, URLError
 
 from fastapi import HTTPException, Request
 from sqlalchemy import case, delete, select
@@ -97,15 +100,36 @@ def smtp_ready() -> bool:
     return True
 
 
+
+def resend_ready() -> bool:
+    """HTTPS email on providers that block SMTP egress, e.g. Render Free."""
+    token = os.getenv("CARUSEL_RESEND_API_KEY", "")
+    sender = os.getenv("CARUSEL_EMAIL_FROM", "").strip()
+    url = os.getenv("CARUSEL_APP_PUBLIC_URL", "")
+    return (token.startswith("re_") and len(token) >= 12
+            and bool(sender) and "@" in sender
+            and bool(url)
+            and (os.getenv("CARUSEL_ENV") != "production" or url.startswith("https://")))
+
+
+def email_ready() -> bool:
+    provider = os.getenv("CARUSEL_EMAIL_PROVIDER", "smtp").strip().lower()
+    if provider == "resend":
+        return resend_ready()
+    if provider == "smtp":
+        return smtp_ready()
+    return False
+
+
 def production_auth_ready() -> bool:
-    """Explicit DB/SMTP/host preparation, evaluated before advertising accounts."""
+    """Explicit DB/email-provider/host preparation before advertising accounts."""
     if os.getenv("CARUSEL_ENV") != "production":
         return True
     url = os.getenv("CARUSEL_APP_PUBLIC_URL", "").rstrip("/")
     origins = {origin.strip().rstrip("/") for origin in
                os.getenv("CARUSEL_TRUSTED_ORIGINS", "").split(",") if origin.strip()}
     return (
-        smtp_ready()
+        email_ready()
         and bool(url)
         and url in origins
         and os.getenv("CARUSEL_DATABASE_URL", "").startswith("postgresql+psycopg://")
@@ -122,24 +146,59 @@ def public_url() -> str:
     return url
 
 
+def _send_resend_email(address: str, subject: str, body: str) -> None:
+    """Send actual transactional email over HTTPS, with no token/key in logs."""
+    payload = json.dumps({
+        "from": os.environ["CARUSEL_EMAIL_FROM"],
+        "to": [address],
+        "subject": subject,
+        "text": body,
+    }, ensure_ascii=False).encode("utf-8")
+    request = UrlRequest(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={
+            "Authorization": "Bearer " + os.environ["CARUSEL_RESEND_API_KEY"],
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=12) as response:
+            if response.status not in (200, 201):
+                raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить")
+    except (HTTPError, URLError, OSError, ValueError, TimeoutError):
+        # Never surface provider responses: they may contain sensitive details.
+        raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить") from None
+
+
 def send_account_email(address: str, purpose: str, token: str) -> None:
-    """SMTP is mandatory; never fake a successful send."""
-    if not smtp_ready():
+    """Real delivery via explicitly configured SMTP or Resend HTTPS API."""
+    if not email_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     base = public_url()
     if purpose == "verify":
         subject, title, fragment = ("Подтверждение почты SwipeLab",
                                     "Подтвердите почту для SwipeLab", "verify-email")
-    else:
+    elif purpose == "reset":
         subject, title, fragment = ("Сброс пароля SwipeLab",
                                     "Для смены пароля SwipeLab", "reset-password")
+    else:
+        raise ValueError("Unknown email action")
     link = base + "/#" + fragment + "=" + quote(token, safe="")
+    body = title + ":\n\n" + link + "\n\n" + (
+        "Если вы не запрашивали письмо, просто проигнорируйте его.\n"
+    )
+    if os.getenv("CARUSEL_EMAIL_PROVIDER", "smtp").strip().lower() == "resend":
+        _send_resend_email(address, subject, body)
+        return
+
     msg = EmailMessage()
     msg["To"] = address
     msg["From"] = os.environ["CARUSEL_SMTP_FROM"]
     msg["Subject"] = subject
-    msg.set_content(title + ":\n\n" + link + "\n\n"
-                    + "Если вы не запрашивали письмо, просто проигнорируйте его.\n")
+    msg.set_content(body)
     host = os.environ["CARUSEL_SMTP_HOST"]
     port = int(os.getenv("CARUSEL_SMTP_PORT", "465"))
     username = os.getenv("CARUSEL_SMTP_USER")

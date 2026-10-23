@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { canvasDimensions, drawSlide } from "./canvas";
 import type { Platform, Slide, ThemeName } from "./types";
 
@@ -16,11 +16,12 @@ interface Props {
   onDelete?:()=>void;
   onDragStart?: (event: DragEvent<HTMLElement>)=>void;
   onDragEnd?: ()=>void;
+  onKeyReorder?: (direction:-1|1)=>void;
 }
 
 /** Reusable per-card edit/preview switch. Preview uses exactly the export Canvas. */
 export function IdeaSlideCard({
-  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete,onDragStart,onDragEnd
+  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete,onDragStart,onDragEnd,onKeyReorder
 }:Props){
   const [preview,setPreview]=useState(false);
   const canvasRef=useRef<HTMLCanvasElement>(null);
@@ -38,7 +39,14 @@ export function IdeaSlideCard({
     <div className="composer-card-heading">
       <div className={"composer-card-identity"+(slide.role==="content"?" composer-card-heading-draggable":"")}
         draggable={slide.role==="content"}
+        tabIndex={slide.role==="content"?0:undefined}
         onDragStart={onDragStart} onDragEnd={onDragEnd}
+        onKeyDown={(event:KeyboardEvent<HTMLDivElement>)=>{
+          if(event.altKey && (event.key==="ArrowUp" || event.key==="ArrowDown")){
+            event.preventDefault();
+            onKeyReorder?.(event.key==="ArrowUp"?-1:1);
+          }
+        }}
         title={slide.role==="content"?"Перетащи за заголовок для смены порядка":undefined}>
         <span className="composer-card-index">{String(index+1).padStart(2,"0")}</span>
         <div className="composer-card-heading-text">

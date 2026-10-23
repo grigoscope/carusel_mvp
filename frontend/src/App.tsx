@@ -1306,7 +1306,7 @@ export default function App() {
                 <Icon name="arrow-right" size={15}/>
               </button>
             </div>
-            {projects.length ? <div className="project-grid">
+            <div className="project-grid">
               {projects.map(project => (
                 <article key={project.id} className="project-card">
                   <div className="project-preview-wrap">
@@ -1365,11 +1365,11 @@ export default function App() {
                   </div>
                 </article>
               ))}
-              {<button type="button" className="project-add-card"
+              <button type="button" className="project-add-card"
                 disabled={projects.length >= 40} onClick={createNewProject}>
                 <Icon name="plus" size={35}/><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
-              </button>}
-            </div>}
+              </button>
+            </div>
           </>) : (
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>

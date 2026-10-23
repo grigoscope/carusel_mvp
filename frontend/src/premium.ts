@@ -1,13 +1,13 @@
 export type BillingPeriod = "monthly" | "yearly";
 export type BillingCurrency = "usd" | "rub";
 
-const FIXED_PREVIEW_PRICES = {
-  usd: { monthly: 12, yearly: 96, symbol: "$", locale: "en-US" },
-  rub: { monthly: 1200, yearly: 9600, symbol: "₽", locale: "ru-RU" }
+const PREMIUM_PRICES = {
+  usd: { monthly: 10, yearly: 96, symbol: "$", locale: "en-US" },
+  rub: { monthly: 1000, yearly: 9600, symbol: "₽", locale: "ru-RU" }
 } as const;
 
 export function premiumQuote(currency: BillingCurrency, period: BillingPeriod) {
-  const catalog = FIXED_PREVIEW_PRICES[currency];
+  const catalog = PREMIUM_PRICES[currency];
   const amount = catalog[period];
   const perMonth = period === "yearly" ? amount / 12 : amount;
   const savingsPercent = Math.round(100 * (1 - catalog.yearly / (catalog.monthly * 12)));

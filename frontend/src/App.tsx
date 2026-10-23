@@ -80,6 +80,7 @@ export default function App() {
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
+  const [resumePremiumAfterLogin, setResumePremiumAfterLogin] = useState(false);
   const [aiDialogOpen, setAiDialogOpen] = useState(false);
   const [aiHintOpen, setAiHintOpen] = useState(() => shouldShowAiHint(Math.random()));
   const [accountsAvailable, setAccountsAvailable] = useState(false);
@@ -344,6 +345,7 @@ export default function App() {
   async function signOutOfAccount(): Promise<void> {
     await logoutAccount();
     setAccount(null);
+    setResumePremiumAfterLogin(false);
     pendingNewProjectRef.current=null;
     backToDashboard();
   }
@@ -365,6 +367,19 @@ export default function App() {
     if(action.kind==="duplicate")duplicateProject(target);
   },[account,pendingProjectAction]);
 
+  useEffect(()=>{
+    if(!account || !resumePremiumAfterLogin)return;
+    setResumePremiumAfterLogin(false);
+    setAccountDialogOpen(false);
+    setPremiumOpen(true);
+  },[account,resumePremiumAfterLogin]);
+
+  function requirePremiumLogin():void {
+    setPremiumOpen(false);
+    setResumePremiumAfterLogin(true);
+    setAccountDialogOpen(true);
+  }
+
   function requireProjectAccount(action:PendingProjectAction):boolean {
     if(account)return true;
     setPendingProjectAction(action);
@@ -375,6 +390,7 @@ export default function App() {
   function closeAccountDialog():void {
     setAccountDialogOpen(false);
     setPendingProjectAction(null);
+    setResumePremiumAfterLogin(false);
   }
 
   useEffect(() => {
@@ -1204,7 +1220,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <PremiumDialog open={premiumOpen} onClose={() => setPremiumOpen(false)} />
+      <PremiumDialog open={premiumOpen} account={account}
+        onClose={() => setPremiumOpen(false)} onRequireLogin={requirePremiumLogin}/>
       <AiCarouselDialog open={aiDialogOpen} premium={account?.plan === "premium"}
         onClose={() => setAiDialogOpen(false)}
         onPremium={() => setPremiumOpen(true)} onGenerate={generateAiProject}/>

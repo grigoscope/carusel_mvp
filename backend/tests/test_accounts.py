@@ -536,3 +536,89 @@ def test_resend_incomplete_configuration_cannot_advertise_public_auth(client, mo
     assert client.get("/api/v1/features").json()["accounts_enabled"] is True
     monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "http://swipelab-staging.onrender.com")
     assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+
+
+def test_premium_request_requires_valid_session_csrf_and_server_prices(client, monkeypatch):
+    from urllib.parse import urlsplit, parse_qs
+    monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
+    payload = {"period":"yearly","currency":"rub"}
+
+    assert client.post("/api/v1/premium/requests", json=payload).status_code == 401
+    assert register(client).status_code == 200
+    assert client.post("/api/v1/premium/requests", json=payload).status_code == 403
+    forged = client.post("/api/v1/premium/requests", headers=csrf(client),
+                         json={**payload, "email":"attacker@evil.test", "amount":1})
+    assert forged.status_code == 200
+    result = forged.json()
+    assert set(result) == {"mailto_url"}
+    url = urlsplit(result["mailto_url"])
+    assert url.scheme == "mailto"
+    assert url.path == "billing@example.test"
+    query = parse_qs(url.query)
+    assert "alice@example.com" in query["body"][0]
+    assert "9,600 RUB" in query["body"][0]
+    assert "Yearly (12 months)" in query["body"][0]
+    assert "I'm interested in buying SwipeLab Premium" in query["body"][0]
+    assert "How can I subscribe and pay?" in query["body"][0]
+    assert "attacker@evil.test" not in query["body"][0]
+    assert query["subject"] == ["SwipeLab Premium subscription enquiry"]
+    assert client.get("/api/v1/auth/me").json()["plan"] == "free"
+
+
+def test_premium_request_rejects_invalid_plans_and_foreign_origins(client, monkeypatch):
+    monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
+    assert register(client).status_code == 200
+    for payload in [
+        {"period":"lifetime","currency":"usd"},
+        {"period":"monthly","currency":"btc"},
+        {"period":"monthly","currency":"usd","amount":0},
+    ]:
+        if "amount" in payload:
+            continue  # extra fields are ignored, but server prices remain fixed
+        assert client.post("/api/v1/premium/requests", headers=csrf(client),
+                           json=payload).status_code == 422
+    denied = client.post("/api/v1/premium/requests",
+                         headers={**csrf(client),"Origin":"https://attacker.invalid"},
+                         json={"period":"monthly","currency":"usd"})
+    assert denied.status_code == 403
+
+
+def test_premium_request_is_rate_limited_and_uses_current_account(client, monkeypatch):
+    monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
+    assert register(client, "customer@example.com").status_code == 200
+    for _ in range(3):
+        response = client.post("/api/v1/premium/requests", headers=csrf(client),
+                               json={"period":"monthly","currency":"usd"})
+        assert response.status_code == 200
+        assert set(response.json()) == {"mailto_url"}
+        assert "%2410" in response.json()["mailto_url"]
+    fourth = client.post("/api/v1/premium/requests", headers=csrf(client),
+                         json={"period":"monthly","currency":"usd"})
+    assert fourth.status_code == 429
+    assert "Retry-After" in fourth.headers
+
+
+def test_premium_uses_developer_email_by_default_and_rejects_bad_override(client, monkeypatch):
+    from app.database import Account
+    monkeypatch.delenv("CARUSEL_PREMIUM_CONTACT_EMAIL", raising=False)
+    assert register(client).status_code == 200
+    request = {"period":"yearly","currency":"usd"}
+    response = client.post("/api/v1/premium/requests", headers=csrf(client), json=request)
+    assert response.status_code == 200
+    assert response.json()["mailto_url"].startswith("mailto:grigoriychepel1@gmail.com?")
+    monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "")
+    assert client.post("/api/v1/premium/requests", headers=csrf(client),
+                       json=request).status_code == 503
+    monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
+    gen = app.dependency_overrides[get_db]()
+    session = next(gen)
+    try:
+        account = session.scalar(select(Account))
+        account.plan = "premium"
+        session.commit()
+    finally:
+        gen.close()
+    assert client.post("/api/v1/premium/requests", headers=csrf(client),
+                       json=request).status_code == 409
+
+

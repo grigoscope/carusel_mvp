@@ -33,6 +33,7 @@ LIMITS = {
     "recovery": (3, 60 * 60, 12),
     "verify": (15, 15 * 60, 40),
     "reset": (10, 15 * 60, 40),
+    "premium_request": (3, 60 * 60, 12),
 }
 
 

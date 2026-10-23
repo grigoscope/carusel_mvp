@@ -9,6 +9,7 @@ from .generator import generate_carousel
 from .models import GenerateRequest, GenerateResponse
 from .accounts_api import router as accounts_router
 from .ai_api import router as ai_router
+from .premium_requests_api import router as premium_requests_router
 from .database import accounts_enabled
 from .account_security import email_ready, production_auth_ready
 
@@ -63,6 +64,7 @@ def generate(payload: GenerateRequest) -> GenerateResponse:
 
 app.include_router(accounts_router)
 app.include_router(ai_router)
+app.include_router(premium_requests_router)
 
 # In production, serve the already-built React SPA from this same service.
 # API routes must be registered before this catch-all static mount.

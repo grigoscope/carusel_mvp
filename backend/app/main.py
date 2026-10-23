@@ -8,7 +8,9 @@ from fastapi.staticfiles import StaticFiles
 from .generator import generate_carousel
 from .models import GenerateRequest, GenerateResponse
 from .accounts_api import router as accounts_router
+from .ai_api import router as ai_router
 from .database import accounts_enabled
+from .account_security import smtp_ready
 
 IS_PRODUCTION = os.getenv("CARUSEL_ENV") == "production"
 
@@ -41,7 +43,12 @@ if not IS_PRODUCTION:
 @app.get("/api/v1/features")
 def features() -> dict[str, bool]:
     """The UI only offers accounts after deliberate opt-in and DB configuration."""
-    return {"accounts_enabled": accounts_enabled() and bool(os.getenv("CARUSEL_DATABASE_URL"))}
+    return {"accounts_enabled": (
+        accounts_enabled()
+        and bool(os.getenv("CARUSEL_DATABASE_URL"))
+        and smtp_ready()
+        and (not IS_PRODUCTION or len(os.getenv("CARUSEL_AUTH_RATE_SECRET", "")) >= 32)
+    )}
 
 
 @app.get("/api/v1/health")
@@ -55,6 +62,7 @@ def generate(payload: GenerateRequest) -> GenerateResponse:
 
 
 app.include_router(accounts_router)
+app.include_router(ai_router)
 
 # In production, serve the already-built React SPA from this same service.
 # API routes must be registered before this catch-all static mount.

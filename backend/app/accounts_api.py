@@ -1,17 +1,19 @@
 """Opt-in account endpoints; the existing anonymous generator stays unchanged."""
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .accounts_schema import Credentials, AccountView, ProjectDetail, ProjectPayload, ProjectView
+from .accounts_schema import (Credentials, AccountView, ProjectDetail, ProjectPayload, ProjectView,
+                              EmailRequest, TokenPayload, ResetPasswordPayload, MessageView)
 from .auth_service import (
     CSRF_COOKIE, SESSION_COOKIE, SESSION_TTL, enforce_mutation_security,
     new_session, normalized_email, password_hash, password_valid,
     require_session,
 )
-from .database import Account, StoredProject, get_db, utc_timestamp
+from .database import Account, LoginSession, StoredProject, get_db, utc_timestamp
+from . import account_security as security
 
 router = APIRouter(prefix="/api/v1", tags=["accounts"])
 
@@ -33,25 +35,108 @@ def _set_session_cookies(response: Response, raw: str, csrf: str) -> None:
     response.set_cookie(CSRF_COOKIE, csrf, max_age=SESSION_TTL, path="/",
                         httponly=False, secure=secure, samesite="lax")
 
-@router.post("/auth/register", response_model=AccountView, status_code=201)
-def register(data: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+@router.post("/auth/register", response_model=MessageView, status_code=202)
+def register(data: Credentials, request: Request, db: Session = Depends(get_db)):
     enforce_mutation_security(request)
     try:
         email = normalized_email(data.email)
     except ValueError:
         raise HTTPException(status_code=422, detail="Проверьте email") from None
-    if db.scalar(select(Account.id).where(Account.email == email)):
-        raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован")
-    account = Account(id=str(uuid.uuid4()), email=email, password_hash=password_hash(data.password))
-    db.add(account)
+    security.throttle(db, request, "register", email)
+    if not security.smtp_ready():
+        raise HTTPException(status_code=503, detail="Email delivery is not configured")
+    account = db.scalar(select(Account).where(Account.email == email))
+    # Do not reveal whether the address already belongs to another account.
+    if account is not None:
+        return MessageView(message="Если адрес доступен, проверьте почту")
+    account = Account(id=str(uuid.uuid4()), email=email,
+                      password_hash=password_hash(data.password), email_verified_at=None)
     try:
+        db.add(account)
+        db.flush()
+        token = security.issue_token(db, account, "verify")
+        security.send_account_email(email, "verify", token)
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Этот email уже зарегистрирован") from None
+        return MessageView(message="Если адрес доступен, проверьте почту")
+    return MessageView(message="Если адрес доступен, проверьте почту")
+
+
+@router.post("/auth/resend-verification", response_model=MessageView, status_code=202)
+def resend_verification(data: EmailRequest, request: Request, db: Session = Depends(get_db)):
+    enforce_mutation_security(request)
+    try:
+        email = normalized_email(data.email)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Проверьте email") from None
+    security.throttle(db, request, "resend", email)
+    if not security.smtp_ready():
+        raise HTTPException(status_code=503, detail="Email delivery is not configured")
+    account = db.scalar(select(Account).where(Account.email == email))
+    if account is not None and account.email_verified_at is None:
+        try:
+            raw = security.issue_token(db, account, "verify")
+            security.send_account_email(email, "verify", raw)
+            db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
+    return MessageView(message="Если аккаунт ожидает подтверждения, письмо отправлено")
+
+
+@router.post("/auth/verify-email", response_model=AccountView)
+def verify_email(data: TokenPayload, request: Request, response: Response,
+                 db: Session = Depends(get_db)):
+    enforce_mutation_security(request)
+    security.throttle(db, request, "verify")
+    account, token = security.valid_token(db, data.token, "verify")
+    account.email_verified_at = utc_timestamp()
+    db.delete(token)
+    db.flush()
     raw, csrf = new_session(db, account)
     _set_session_cookies(response, raw, csrf)
     return _account_view(account)
+
+
+@router.post("/auth/request-password-reset", response_model=MessageView, status_code=202)
+def request_password_reset(data: EmailRequest, request: Request,
+                           db: Session = Depends(get_db)):
+    enforce_mutation_security(request)
+    try:
+        email = normalized_email(data.email)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Проверьте email") from None
+    security.throttle(db, request, "recovery", email)
+    if not security.smtp_ready():
+        raise HTTPException(status_code=503, detail="Email delivery is not configured")
+    account = db.scalar(select(Account).where(Account.email == email))
+    if account is not None and account.email_verified_at is not None:
+        try:
+            raw = security.issue_token(db, account, "reset")
+            security.send_account_email(email, "reset", raw)
+            db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
+    return MessageView(message="Если аккаунт существует, письмо отправлено")
+
+
+@router.post("/auth/reset-password", response_model=MessageView)
+def reset_password(data: ResetPasswordPayload, request: Request,
+                   db: Session = Depends(get_db)):
+    enforce_mutation_security(request)
+    security.throttle(db, request, "reset")
+    account, token = security.valid_token(db, data.token, "reset")
+    account.password_hash = password_hash(data.password)
+    db.execute(delete(LoginSession).where(LoginSession.account_id == account.id))
+    db.delete(token)
+    db.commit()
+    return MessageView(message="Пароль изменён. Войдите заново.")
+
 
 @router.post("/auth/login", response_model=AccountView)
 def login(data: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
@@ -60,12 +145,16 @@ def login(data: Credentials, request: Request, response: Response, db: Session =
         email = normalized_email(data.email)
     except ValueError:
         raise HTTPException(status_code=401, detail="Неверный email или пароль") from None
+    security.throttle(db, request, "login", email)
     account = db.scalar(select(Account).where(Account.email == email))
     if account is None or not password_valid(data.password, account.password_hash):
         raise HTTPException(status_code=401, detail="Неверный email или пароль")
+    if account.email_verified_at is None:
+        raise HTTPException(status_code=403, detail="Сначала подтвердите почту")
     raw, csrf = new_session(db, account)
     _set_session_cookies(response, raw, csrf)
     return _account_view(account)
+
 
 @router.get("/auth/me", response_model=AccountView)
 def me(request: Request, db: Session = Depends(get_db)):

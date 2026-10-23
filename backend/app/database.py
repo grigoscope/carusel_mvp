@@ -19,6 +19,7 @@ class Account(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
     plan: Mapped[str] = mapped_column(String(16), nullable=False, default="free")
+    email_verified_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=utc_timestamp)
 
 class LoginSession(Base):
@@ -37,6 +38,22 @@ class StoredProject(Base):
     draft: Mapped[dict] = mapped_column(JSON, nullable=False)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=utc_timestamp)
     updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=utc_timestamp)
+
+class AccountActionToken(Base):
+    __tablename__ = "account_action_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"),
+                                           nullable=False, index=True)
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class AuthThrottle(Base):
+    __tablename__ = "auth_throttles"
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempts: Mapped[int] = mapped_column(nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
 
 _engine = None
 

@@ -598,11 +598,15 @@ def test_premium_request_is_rate_limited_and_uses_current_account(client, monkey
     assert "Retry-After" in fourth.headers
 
 
-def test_premium_contact_must_be_configured_and_existing_premium_does_not_rebuy(client, monkeypatch):
+def test_premium_uses_developer_email_by_default_and_rejects_bad_override(client, monkeypatch):
     from app.database import Account
     monkeypatch.delenv("CARUSEL_PREMIUM_CONTACT_EMAIL", raising=False)
     assert register(client).status_code == 200
     request = {"period":"yearly","currency":"usd"}
+    response = client.post("/api/v1/premium/requests", headers=csrf(client), json=request)
+    assert response.status_code == 200
+    assert response.json()["mailto_url"].startswith("mailto:grigoriychepel1@gmail.com?")
+    monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "")
     assert client.post("/api/v1/premium/requests", headers=csrf(client),
                        json=request).status_code == 503
     monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")

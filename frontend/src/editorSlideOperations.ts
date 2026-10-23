@@ -1,5 +1,5 @@
 import type { Slide } from "./types";
-import { newContentSlide } from "./ideaComposer";
+import { newContentSlide } from "./ideaComposer.js";
 
 export const MAX_EDITOR_SLIDES = 30;
 

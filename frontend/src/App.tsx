@@ -265,8 +265,15 @@ export default function App() {
       id:createLocalId(),order:index+1,role:slide.role,
       eyebrow:slide.eyebrow,title:slide.title,body:slide.body
     }));
-    const nextDraft:Draft={...project.draft,topic:slides[0].title,
-      ideaSlides:slides,slides,compositionMode:"cards"};
+    const nextDraft:Draft={
+      ...project.draft,
+      topic:slides[0].title.slice(0,180),
+      source:input.prompt,
+      slideCount:input.slideCount,
+      closingTitle:slides[slides.length-1].title,
+      closingBody:slides[slides.length-1].body,
+      ideaSlides:slides,slides,compositionMode:"cards"
+    };
     const updated={...project,draft:nextDraft};
     const next=[updated,...snapshot];
     if(!persistProjects(next))throw new Error("Недостаточно места в браузере. Ничего не сохранено.");

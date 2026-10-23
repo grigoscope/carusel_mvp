@@ -19,12 +19,12 @@ import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
+import { newContentSlide, applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
-type FlowStep = 0 | 1 | 2;
+type FlowStep = 0 | 1 | 2 | 3;
 
 function ProjectGlyph({kind}: {kind: "download" | "duplicate" | "trash"}) {
   return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
@@ -440,7 +440,7 @@ export default function App() {
     resetDraft(project.draft);
     setProjectId(project.id);
     setActive(0);
-    setStep(project.draft.slides.length ? 2 : 0);
+    setStep(project.draft.slides.length ? 3 : 0);
     setError("");
     setNotice("");
     closeExportMenu();
@@ -502,6 +502,7 @@ export default function App() {
       ...old,
       ideaSlides: applyComposerPreset(old.ideaSlides,preset,createLocalId)
     }));
+    setStep(1);
     setError("");
     setNotice("Структура добавлена. Теперь заполни заголовки слайдов.");
   }
@@ -521,12 +522,12 @@ export default function App() {
       return;
     }
     setError("");
-    setStep(1);
+    setStep(2);
   }
 
   function goToStep(next: FlowStep): void {
-    if (next === 1 && !canProceed(draft)) return goToDesign();
-    if (next === 2 && slides.length === 0) return;
+    if (next === 2) return goToDesign();
+    if (next === 3 && slides.length === 0) return;
     setStep(next);
     setError("");
     setNotice("");
@@ -766,7 +767,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (step !== 2 || !projectId || !selected) return;
+    if (step !== 3 || !projectId || !selected) return;
     function onPaste(event: ClipboardEvent): void {
       const file = Array.from(event.clipboardData?.items ?? [])
         .filter(item => item.kind === "file" && item.type.startsWith("image/"))
@@ -983,7 +984,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (step !== 2 || !projectId || !selected?.image || premiumOpen) return;
+    if (step !== 3 || !projectId || !selected?.image || premiumOpen) return;
     const slideId = selected.id;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && artworkSelected) {
@@ -1046,7 +1047,7 @@ export default function App() {
       const prepared = reconcileComposedSlides(ideaSlides, slides);
       setDraft(old => ({ ...old, topic: prepared[0].title, slides: prepared }));
       setActive(0);
-      setStep(2);
+      setStep(3);
       setNotice("Карточки готовы. Редактируй текст прямо на слайде.");
       setError("");
     } catch {
@@ -1168,7 +1169,7 @@ export default function App() {
             <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : "◯"}</span>
             <span>{account ? "Мой аккаунт" : "Войти"}</span>
           </button>}
-          {!!projectId && step === 2 && slides.length ? (
+          {!!projectId && step === 3 && slides.length ? (
             <details className="export-menu" ref={exportMenuRef}>
               <summary className="btn btn-primary export-trigger" aria-label="Варианты экспорта">
                 <span aria-hidden="true">↓</span> Экспорт <span className="chevron" aria-hidden="true">⌄</span>
@@ -1195,7 +1196,7 @@ export default function App() {
                 </button>
               </div>
             </details>
-          ) : projectId && step === 2 ? (
+          ) : projectId && step === 3 ? (
             <button className="btn btn-primary" disabled title="Сначала собери карусель">↓ Экспорт</button>
           ) : null}
         </div>
@@ -1303,8 +1304,7 @@ export default function App() {
                         onSubmit={event => {event.preventDefault();saveProjectName(project);}}>
                         <input autoFocus maxLength={80} required aria-label="Новое название проекта"
                           value={projectNameInput} onChange={event => setProjectNameInput(event.target.value)}
-                          onKeyDown={event => {if(event.key === "Escape")setEditingProjectId(null);}}
-                          onBlur={() => {if(editingProjectId === project.id && projectNameInput.trim())saveProjectName(project);}}/>
+                          onKeyDown={event => {if(event.key === "Escape")setEditingProjectId(null);}}/>
                         <button type="submit" aria-label="Сохранить название">✓</button>
                       </form>
                     ) : (
@@ -1363,12 +1363,12 @@ export default function App() {
           <nav className="wizard-nav" aria-label="Этапы создания">
             <button className="wizard-home" type="button" onClick={backToDashboard}>← Мои проекты</button>
             <div className="wizard-steps">
-              {(["Идея", "Оформление", "Редактор"] as const).map((label, index) => (
+              {(["Идея", "Слайды", "Оформление", "Редактор"] as const).map((label, index) => (
                 <button type="button" key={label}
                   className={"wizard-step " + (step === index ? "current" : "") +
                     (step > index ? " completed" : "")}
                   aria-current={step === index ? "step" : undefined}
-                  disabled={index === 2 && !slides.length}
+                  disabled={index === 3 && !slides.length}
                   onClick={() => goToStep(index as FlowStep)}>
                   <span>{String(index + 1).padStart(2, "0")}</span>
                   <strong>{label}</strong>
@@ -1377,35 +1377,41 @@ export default function App() {
             </div>
           </nav>
           <div className={"workspace wizard-workspace phase-" + step +
-              (step === 2 ? " editor-wide" : "")} key={step}>
-            {step !== 2 && <aside className="panel sidebar wizard-form">
+              (step === 3 ? " editor-wide" : "")} key={step}>
+            {step !== 3 && <aside className="panel sidebar wizard-form">
               <div className="wizard-heading">
-                <div className="kicker">ШАГ {step + 1} ИЗ 3</div>
-                <h1>{step === 0 ? "Расскажи об идее." : "Найди свой стиль."}</h1>
+                <div className="kicker">ШАГ {step + 1} ИЗ 4</div>
+                <h1>{step === 0 ? "Расскажи об идее."
+                  : step === 1 ? "Детализируй идею." : "Найди свой стиль."}</h1>
                 <p>{step === 0
-                  ? "Собери обложку, добавь карточки и заверши финальным слайдом. Превью доступно у каждого блока."
-                  : "Выбери характер карусели. Потом перейдёшь к редактированию каждого слайда."}</p>
+                  ? "Выбери подходящую структуру, чтобы начать работу над каруселью."
+                  : step === 1
+                    ? "Обложка и финал уже на месте. Добавляй слайды между ними и проверяй результат во вкладке «Превью»."
+                    : "Выбери оформление и подпись для своей карусели."}</p>
               </div>
               {step === 0 && <div className="section">
-                  <p className="composer-intro">Обложка и финал уже на месте. Добавляй новые слайды между любыми карточками и проверяй результат во вкладке «Превью».</p>
-                  <section className="composer-preset-section" aria-label="Быстрые структуры карусели">
-                    <h3>Начать со структуры</h3>
-                    <p>Добавим пустые карточки с подсказками. Тексты и факты остаются за тобой.</p>
-                    <div className="composer-preset-grid">
-                      {composerPresets.map(preset => (
-                        <button type="button" key={preset.id} className="composer-preset-button"
-                          disabled={ideaSlides.length !== 2 || slides.length > 0}
-                          onClick={() => applyBlankStructure(preset.id)}>
-                          <strong>{preset.name}</strong><small>{preset.description}</small>
-                        </button>
-                      ))}
-                    </div>
-                    {(ideaSlides.length !== 2 || slides.length > 0) &&
-                      <small className="composer-preset-hint">
-                        Для сохранности черновика структуры доступны только до добавления слайдов.
-                        Отменить последнее действие можно через Ctrl+Z.
-                      </small>}
-                  </section>
+                <section className="composer-preset-section composer-preset-section--choice"
+                  aria-label="Выбор структуры карусели">
+                  <h3>Выбери структуру</h3>
+                  <div className="composer-preset-grid">
+                    {composerPresets.map(preset => (
+                      <button type="button" key={preset.id} className="composer-preset-button"
+                        disabled={ideaSlides.length !== 2 || slides.length > 0}
+                        onClick={() => applyBlankStructure(preset.id)}>
+                        <strong>{preset.name}</strong><small>{preset.description}</small>
+                      </button>
+                    ))}
+                    <button type="button" className="composer-preset-button"
+                      onClick={() => goToStep(1)}>
+                      <strong>{ideaSlides.length > 2 || slides.length ? "Продолжить" : "Другое"}</strong>
+                      <small>{ideaSlides.length > 2 || slides.length
+                        ? "Открыть существующие карточки" : "Создать свою структуру с нуля"}</small>
+                    </button>
+                  </div>
+                </section>
+              </div>}
+
+              {step === 1 && <div className="section">
                   <div className="composer-stack" aria-label="Последовательность слайдов">
                     {ideaSlides.map((slide, index) => (
                       <div className="composer-stack-entry" key={slide.id}>
@@ -1448,13 +1454,15 @@ export default function App() {
                       onChange={e=>patch("ratioHeight",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
                   </div>}
                   <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
-                  <button className="btn btn-primary full wizard-next" onClick={goToDesign}
-                  disabled={imageBusy || !!exportBusy}>Далее: оформление →</button>
+                  <div className="wizard-form-actions">
+                    <button type="button" className="btn" onClick={() => goToStep(0)}>← Назад</button>
+                    <button type="button" className="btn btn-primary" onClick={goToDesign}
+                      disabled={imageBusy || !!exportBusy}>Далее: оформление →</button>
+                  </div>
               </div>}
 
-          {step === 1 && <div className="section">
-            <div className="section-title"><span>02</span> Дизайн</div>
-            <p className="section-description">Оформление применяется ко всем слайдам.</p>
+          {step === 2 && <div className="section">
+            <div className="section-title"><span>03</span> Дизайн</div>
             <div className="theme-grid">
               {(Object.keys(themes) as ThemeName[]).map(name => (
                 <button key={name} aria-pressed={theme === name}
@@ -1471,21 +1479,21 @@ export default function App() {
             </div>
             <label htmlFor="handle">Подпись / аккаунт</label>
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
-            <p className="help">Цвета и подпись меняются сразу на всех карточках.</p>
+
             <div className="wizard-form-actions">
-              <button className="btn" onClick={() => goToStep(0)}>← Назад</button>
+              <button className="btn" onClick={() => goToStep(1)}>← Назад</button>
               <button className="btn btn-primary" onClick={() => void runGeneration()}
                 disabled={imageBusy || !!exportBusy || !canProceed(draft)}>
                 Открыть редактор →
               </button>
             </div>
-            {!!slides.length && <p className="help">Тексты карточек обновятся, а фотографии и размещение элементов сохранятся.</p>}
+
           </div>}
         </aside>}
 
-        {step === 2 && <main className="preview-area">
+        {step === 3 && <main className="preview-area">
           <div className="preview-heading">
-            <div><div className="kicker">ПРЕДПРОСМОТР</div><h1>Твоя карусель<span className="heading-period">.</span></h1><p className="preview-subtitle">Редактируй, листай и сохраняй результат.</p></div>
+            <div><div className="kicker">ПРЕДПРОСМОТР</div><h1>Твоя карусель<span className="heading-period">.</span></h1></div>
             <div className="preview-header-controls">
               <div className="history-controls" role="group" aria-label="История редактирования">
                 <button type="button" className="history-button" onClick={undo}

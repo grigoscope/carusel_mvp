@@ -19,7 +19,7 @@ import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
+import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -1194,8 +1194,7 @@ export default function App() {
                         onSubmit={event => {event.preventDefault();saveProjectName(project);}}>
                         <input autoFocus maxLength={80} required aria-label="Новое название проекта"
                           value={projectNameInput} onChange={event => setProjectNameInput(event.target.value)}
-                          onKeyDown={event => {if(event.key === "Escape")setEditingProjectId(null);}}
-                          onBlur={() => {if(editingProjectId === project.id && projectNameInput.trim())saveProjectName(project);}}/>
+                          onKeyDown={event => {if(event.key === "Escape")setEditingProjectId(null);}}/>
                         <button type="submit" aria-label="Сохранить название">✓</button>
                       </form>
                     ) : (
@@ -1344,6 +1343,13 @@ export default function App() {
                     <input aria-label="Части высоты" type="number" min={1} max={30} value={ratioHeight}
                       onChange={e=>patch("ratioHeight",Math.max(1,Math.min(30,Number(e.target.value)||1)))} />
                   </div>}
+                  <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
+                  <div className="wizard-form-actions">
+                    <button type="button" className="btn" onClick={() => goToStep(0)}>← Назад</button>
+                    <button type="button" className="btn btn-primary" onClick={goToDesign}
+                      disabled={imageBusy || !!exportBusy}>Далее: оформление →</button>
+                  </div>
+              </div>}
 
           {step === 2 && <div className="section">
             <div className="section-title"><span>03</span> Дизайн</div>

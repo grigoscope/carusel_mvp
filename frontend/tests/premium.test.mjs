@@ -7,17 +7,17 @@ test("monthly and yearly preview prices have the same discount in both currencie
   for (const currency of ["usd", "rub"]) {
     const monthly = premiumQuote(currency, "monthly");
     const yearly = premiumQuote(currency, "yearly");
-    assert.equal(yearly.amount, monthly.amount * 8);
-    assert.equal(yearly.perMonth, monthly.amount * (2 / 3));
-    assert.equal(yearly.savingsPercent, 33);
+    assert.equal(yearly.amount, monthly.amount * 12 * .8);
+    assert.equal(yearly.perMonth, monthly.amount * .8);
+    assert.equal(yearly.savingsPercent, 20);
   }
 });
 
-test("yearly preview is $96 / 9600 rubles and monthly is $12 / 1200 rubles", () => {
+test("yearly subscription is $96 / 9600 rubles and monthly is $10 / 1000 rubles", () => {
   assert.equal(premiumQuote("usd", "yearly").amount, 96);
-  assert.equal(premiumQuote("usd", "monthly").amount, 12);
+  assert.equal(premiumQuote("usd", "monthly").amount, 10);
   assert.equal(premiumQuote("rub", "yearly").amount, 9600);
-  assert.equal(premiumQuote("rub", "monthly").amount, 1200);
+  assert.equal(premiumQuote("rub", "monthly").amount, 1000);
 });
 
 test("Delete and Backspace remove a selected image without modifiers", () => {

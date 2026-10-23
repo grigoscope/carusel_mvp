@@ -7,19 +7,20 @@ The root Dockerfile builds frontend with Node 22, installs production backend pa
 ## 0. Prerequisites
 
 - Koyeb account and connection to the **private** GitHub repository `grigoscope/carusel_mvp`.
-- Neon account and a **new empty staging** Postgres project. Keep production/user data out of staging.
+- Connected Neon project **swipelab-staging** (project ID `square-darkness-84756703`, Frankfurt, database `swipelab`). Created and verified on 2026-10-23; PostgreSQL 17 answered and the database had **0 public tables**. Keep production/user data out of staging.
 - SMTP sender/relay that supports authenticated SMTP with SSL/TLS. The existing application sends actual confirmation and reset emails; no mock credentials work.
 - Do not copy real secrets into chat, GitHub, a ticket, or a screenshot.
 
 ## 1. Neon database
 
-Create a free Neon project/database in a region close to the chosen Koyeb free instance (Frankfurt is a plausible matching location). Copy its PostgreSQL connection string into a private secret store. Adapt the scheme:
+The separate `swipelab-staging` Neon project already exists in Frankfurt; open it in Neon Console and select database `swipelab`. Obtain **two** connection strings from Connection Details: *Pooled connection* for normal app queries, and *Direct connection* (turn off pooling) for Alembic migrations. Store each in a distinct Koyeb secret, and adapt the scheme:
 
 ```text
-postgresql+psycopg://USER:URL_ENCODED_PASSWORD@NEON_HOST/NEON_DB?sslmode=require
+CARUSEL_DATABASE_URL=postgresql+psycopg://USER:URL_ENCODED_PASSWORD@POOLED_NEON_HOST/swipelab?sslmode=require
+CARUSEL_MIGRATION_DATABASE_URL=postgresql+psycopg://USER:URL_ENCODED_PASSWORD@DIRECT_NEON_HOST/swipelab?sslmode=require
 ```
 
-The `postgresql+psycopg://` prefix is required by SwipeLab's production security gate. Use a PostgreSQL connection string suited to SQLAlchemy/psycopg (direct connection is adequate for one-worker staging). Preserve the Neon host and TLS parameters. Keep connection details confidential.
+The `postgresql+psycopg://` prefix is required by SwipeLab's production security gate. The app URL is normally pooled (hostname includes `-pooler`); **the Alembic URL must be direct (no `-pooler` hostname)**. The staging entrypoint refuses to migrate over a pooled connection. Preserve TLS options. Keep passwords confidential.
 
 ## 2. Koyeb web service
 
@@ -41,7 +42,8 @@ CARUSEL_DEPLOYMENT_STAGE=staging
 CARUSEL_ACCOUNTS_ENABLED=0
 CARUSEL_ACCOUNTS_PUBLIC_READY=0
 CARUSEL_MIGRATE_ON_START=1
-CARUSEL_DATABASE_URL=<Koyeb secret reference to Neon psycopg URL>
+CARUSEL_DATABASE_URL=<Koyeb secret reference to pooled Neon psycopg URL>
+CARUSEL_MIGRATION_DATABASE_URL=<Koyeb secret reference to direct Neon psycopg URL>
 PORT=8000
 ```
 
@@ -65,7 +67,8 @@ CARUSEL_DEPLOYMENT_STAGE=staging
 CARUSEL_ACCOUNTS_ENABLED=1
 CARUSEL_ACCOUNTS_PUBLIC_READY=1
 CARUSEL_MIGRATE_ON_START=0
-CARUSEL_DATABASE_URL=postgresql+psycopg://...
+CARUSEL_DATABASE_URL=postgresql+psycopg://... # pooled (runtime)
+CARUSEL_MIGRATION_DATABASE_URL=postgresql+psycopg://... # direct (only used for staging Alembic)
 CARUSEL_AUTH_RATE_SECRET=<independent secret at least 32 random characters>
 CARUSEL_APP_PUBLIC_URL=https://YOUR-APP.koyeb.app
 CARUSEL_TRUSTED_ORIGINS=https://YOUR-APP.koyeb.app

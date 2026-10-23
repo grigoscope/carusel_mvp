@@ -215,6 +215,8 @@ def _send_resend_email(address: str, subject: str, body: str) -> None:
             "Authorization": "Bearer " + os.environ["CARUSEL_RESEND_API_KEY"],
             "Content-Type": "application/json",
             "Accept": "application/json",
+            # Cloudflare can reject urllib's default Python-urllib/* signature (1010).
+            "User-Agent": "SwipeLab/1.0 (+https://swipelab.site)",
         },
         method="POST",
     )

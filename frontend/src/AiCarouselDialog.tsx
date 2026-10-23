@@ -27,6 +27,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
   const stageRef=useRef<HTMLDivElement>(null);
   const recognitionRef=useRef<BrowserSpeech|null>(null);
   const streamRef=useRef<MediaStream|null>(null);
+  const captureVersionRef=useRef(0);
   const contextRef=useRef<AudioContext|null>(null);
   const frameRef=useRef<number|null>(null);
   const capturedFinalRef=useRef<string[]>([]);
@@ -55,6 +56,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
     stageRef.current?.style.setProperty("--voice-glow","14px");
   }
   function stopRecording():void {
+    captureVersionRef.current++;
     const recognition=recognitionRef.current;
     recognitionRef.current=null;
     if(recognition){
@@ -93,9 +95,14 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
       setError("Для голосового ввода нужен HTTPS или localhost и доступ к микрофону.");
       return;
     }
+    const requestVersion=++captureVersionRef.current;
     try{
       setError("");
       const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      if(captureVersionRef.current!==requestVersion || !dialogRef.current?.open){
+        stream.getTracks().forEach(track=>track.stop());
+        return;
+      }
       streamRef.current=stream;
       const context=new AudioContext();
       contextRef.current=context;

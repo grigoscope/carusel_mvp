@@ -81,13 +81,13 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
   async function submit(event: FormEvent){
     event.preventDefault();
     const input={prompt:prompt.trim(),slideCount:count,mode};
-    if(!validAiInput(input)){
-      setError("Опиши идею подробнее (15–3000 символов), выбери от 3 до 12 слайдов.");
-      return;
-    }
     if(!premium){
       onClose();
       onPremium();
+      return;
+    }
+    if(!validAiInput(input)){
+      setError("Опиши идею подробнее (15–3000 символов), выбери от 3 до 12 слайдов.");
       return;
     }
     setBusy(true);setError("");
@@ -142,7 +142,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
           <Icon name="crown" size={16}/> Создание с помощью ИИ — функция Premium.
           Подписка пока не продаётся.
         </p>}
-        <button type="submit" disabled={busy || recording || !validAiInput({prompt,slideCount:count,mode})}
+        <button type="submit" disabled={busy || recording || (premium && !validAiInput({prompt,slideCount:count,mode}))}
           className="btn btn-primary ai-dialog-submit">
           <Icon name="sparkles" size={18}/>
           {busy?"Генерируем…" : premium?"Сгенерировать карусель":"Посмотреть Premium"}

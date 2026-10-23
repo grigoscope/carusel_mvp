@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AccountError, loginAccount, registerAccount, type Account } from "./accountApi";
 
@@ -79,7 +80,7 @@ export function AccountDialog({
       onClose={() => { setPassword(""); setMessage(""); onClose(); }}
       onClick={event => { if (event.target === ref.current && !busy) onClose(); }}>
       <div className="account-panel">
-        <button type="button" className="account-close" onClick={onClose} aria-label="Закрыть">×</button>
+        <button type="button" className="account-close" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={18}/></button>
         <span className="account-eyebrow">SWIPELAB · ЛИЧНОЕ ПРОСТРАНСТВО</span>
         {account ? (
           <>

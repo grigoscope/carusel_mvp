@@ -1314,3 +1314,16 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .mini-slide-actions { opacity: 1; pointer-events: auto; }
   .filmstrip-add { opacity: 1; }
 }
+
+
+/* SwipeLab scalable vector mark + balanced icon sizing */
+.brand-mark-svg { flex: none; display: block; background: none; border: 0; box-shadow: none; }
+.swipelab-wordmark { letter-spacing: -.045em; }
+.swipelab-wordmark > span { color: #af8060; }
+.brand-nav .brand-title { display: flex; align-items: center; }
+.btn:has(>svg), .wizard-home:has(>svg), .preview-paste-action:has(>svg) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+.project-favorite-star > svg { display: block; }
+.export-trigger > svg, .export-trigger .chevron > svg { vertical-align: middle; }
+.premium-sparkle > svg { display: block; margin: auto; }

@@ -24,6 +24,20 @@ import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2;
+
+function ProjectGlyph({kind}: {kind: "download" | "duplicate" | "trash"}) {
+  return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {kind === "download" ? <>
+      <path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>
+    </> : kind === "duplicate" ? <>
+      <rect x="8" y="8" width="12" height="12" rx="2"/>
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+    </> : <>
+      <path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6m4-6v6"/>
+    </>}
+  </svg>;
+}
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -38,6 +52,7 @@ function downloadBlob(blob: Blob, filename: string): void {
 export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectSearch, setProjectSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const [backupImportBusy, setBackupImportBusy] = useState(false);
   const [favoriteOnly, setFavoriteOnly] = useState(false);
@@ -1081,113 +1096,131 @@ export default function App() {
       {!projectId ? (
         <main className="projects-page" key="dashboard">
           <div className="projects-intro transition-enter">
-            <div className="kicker">ТВОЁ ПРОСТРАНСТВО · SWIPELAB</div>
             <h1>Идеи становятся <em>историями.</em></h1>
-            <p>Каждая карусель — отдельный проект. Начни с мысли, выбери оформление и доведи её до публикации.</p>
+            <p>Каждая карусель — отдельный проект. Начни с идеи, выбери оформление и опубликуй.</p>
             <button type="button" className="btn btn-primary projects-create" onClick={createNewProject}>
-              <span aria-hidden="true">＋</span> Новый проект <span aria-hidden="true">→</span>
+              <span aria-hidden="true">＋</span> Новый проект
             </button>
           </div>
           <div className="projects-section-title">
             <h2>Мои проекты</h2>
-            <span>{projects.length} из 40 · хранятся в этом браузере</span>
-          </div>
-          <div className="projects-backup-actions" aria-label="Резервные копии проектов">
-            <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
-              onClick={() => downloadProjectBackup(projects)}>↓ Скачать все проекты</button>
-            <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
-              onClick={() => backupInputRef.current?.click()}>
-              {backupImportBusy ? "Импортируем…" : "↑ Восстановить из файла"}
-            </button>
-            <input ref={backupInputRef} type="file" accept=".json,application/json"
-              className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
-              onChange={event => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) void importProjectBackupFile(file);
-              }}/>
-            <small>Файл содержит тексты и картинки. Храни его в надёжном месте.</small>
+            <div className="projects-backup-actions" aria-label="Резервные копии проектов">
+              <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
+                onClick={() => downloadProjectBackup(projects)}
+                title="Экспортировать все проекты в JSON-файл на устройство">
+                <ProjectGlyph kind="download"/> Экспорт проектов
+              </button>
+              <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
+                onClick={() => backupInputRef.current?.click()}
+                title="Импортировать проекты из JSON-файла в этот браузер">
+                {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
+              </button>
+              <input ref={backupInputRef} type="file" accept=".json,application/json"
+                className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
+                onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void importProjectBackupFile(file);
+                }}/>
+            </div>
           </div>
           {projects.length ? (<>
             <div className="projects-search">
-              <label htmlFor="project-search">Поиск проектов</label>
-              <div className="projects-search-controls">
-                <input id="project-search" type="search" value={projectSearch}
-                  onChange={event => setProjectSearch(event.target.value)}
-                  placeholder="Название карусели…" autoComplete="off" />
-                {projectSearch && <button type="button" className="projects-search-clear"
-                  onClick={() => setProjectSearch("")}>Сбросить</button>}
-              </div>
-              <div className="projects-controls">
-                <label className="projects-favorites-filter">
-                  <input type="checkbox" checked={favoriteOnly}
-                    onChange={event => setFavoriteOnly(event.target.checked)}/>
-                  Только избранное
-                </label>
-                <label className="projects-sort-label">
-                  Сортировка
-                  <select value={projectSort} onChange={event =>
-                    setProjectSort(event.target.value as ProjectSort)}>
-                    <option value="updated">Недавно изменённые</option>
-                    <option value="created">Недавно созданные</option>
-                    <option value="name">По названию</option>
-                  </select>
-                </label>
-              </div>
+              <button type="button" className="projects-search-trigger" aria-expanded={searchOpen}
+                aria-controls="projects-search-panel" onClick={() => {
+                  if (searchOpen) {setProjectSearch("");setFavoriteOnly(false);}
+                  setSearchOpen(!searchOpen);
+                }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>
+                </svg>
+                Поиск проектов <span aria-hidden="true">{searchOpen ? "⌃" : "⌄"}</span>
+              </button>
+              {searchOpen && <div id="projects-search-panel" className="projects-search-panel">
+                <label htmlFor="project-search">Название проекта</label>
+                <div className="projects-search-controls">
+                  <input id="project-search" type="search" value={projectSearch}
+                    onChange={event => setProjectSearch(event.target.value)}
+                    placeholder="Название карусели…" autoComplete="off" />
+                  {projectSearch && <button type="button" className="projects-search-clear"
+                    onClick={() => setProjectSearch("")}>Сбросить</button>}
+                </div>
+                <div className="projects-controls">
+                  <label className="projects-favorites-filter">
+                    <input type="checkbox" checked={favoriteOnly}
+                      onChange={event => setFavoriteOnly(event.target.checked)}/>
+                    Только избранное
+                  </label>
+                  <label className="projects-sort-label">
+                    Сортировка
+                    <select value={projectSort} onChange={event =>
+                      setProjectSort(event.target.value as ProjectSort)}>
+                      <option value="updated">Недавно изменённые</option>
+                      <option value="created">Недавно созданные</option>
+                      <option value="name">По названию</option>
+                    </select>
+                  </label>
+                </div>
+              </div>}
             </div>
             {visibleProjects.length ? <div className="project-grid">
               {visibleProjects.map(project => (
                 <article key={project.id} className="project-card">
-                  <button className="project-open" type="button" onClick={() => openProject(project)}
-                    aria-label={"Открыть проект " + projectDisplayName(project)}>
-                    <span className="project-art" style={{
-                      background: themes[project.draft.theme].gradient
-                        ? `linear-gradient(135deg, ${themes[project.draft.theme].gradient!.from}, ${themes[project.draft.theme].gradient!.to})`
-                        : themes[project.draft.theme].background,
-                      color: themes[project.draft.theme].foreground
-                    }}>
-                      <span className="project-art-label">SWIPELAB</span>
-                      <strong>{projectDisplayName(project)}</strong>
-                      <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
-                    </span>
-                    <span className="project-info">
-                      <strong>{projectDisplayName(project)}</strong>
-                      <small>{project.draft.slides.length ? "Готов к редактированию" : "Черновик"} ·
-                        {" "}Изменён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</small>
-                    </span>
-                  </button>
-                  {editingProjectId === project.id && <form className="project-rename-form"
-                    onSubmit={event => {event.preventDefault();saveProjectName(project);}}>
-                    <label htmlFor={"rename-" + project.id}>Название проекта</label>
-                    <input id={"rename-" + project.id} value={projectNameInput} autoFocus
-                      maxLength={80} required onChange={event => setProjectNameInput(event.target.value)}/>
-                    <div className="project-rename-buttons">
-                      <button className="btn btn-primary" type="submit">Сохранить</button>
-                      <button className="btn" type="button" onClick={() => setEditingProjectId(null)}>
-                        Отмена
-                      </button>
-                    </div>
-                  </form>}
-                  <div className="project-actions">
-                    <button type="button" className="project-favorite"
-                      aria-pressed={!!project.draft.favorite}
-                      onClick={() => toggleProjectFavorite(project)}>
-                      {project.draft.favorite ? "★ Избранное" : "☆ В избранное"}
+                  <div className="project-preview-wrap">
+                    <button className="project-open" type="button" onClick={() => openProject(project)}
+                      aria-label={"Открыть проект " + projectDisplayName(project)}>
+                      <span className="project-art" style={{
+                        background: themes[project.draft.theme].gradient
+                          ? `linear-gradient(135deg, ${themes[project.draft.theme].gradient!.from}, ${themes[project.draft.theme].gradient!.to})`
+                          : themes[project.draft.theme].background,
+                        color: themes[project.draft.theme].foreground
+                      }}>
+                        <span className="project-art-label">SWIPELAB</span>
+                        <strong>{project.draft.slides[0]?.title || project.draft.ideaSlides[0]?.title || projectDisplayName(project)}</strong>
+                        <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
+                      </span>
                     </button>
-                    <button type="button" className="project-rename" onClick={() => {
-                      setEditingProjectId(project.id);
-                      setProjectNameInput(projectDisplayName(project));
-                    }}>Переименовать</button>
+                    <button type="button" className="project-favorite-star"
+                      aria-pressed={!!project.draft.favorite}
+                      aria-label={(project.draft.favorite ? "Убрать из избранного: " : "Добавить в избранное: ") + projectDisplayName(project)}
+                      title={project.draft.favorite ? "Убрать из избранного" : "Добавить в избранное"}
+                      onClick={() => toggleProjectFavorite(project)}>
+                      {project.draft.favorite ? "★" : "☆"}
+                    </button>
+                  </div>
+                  <div className="project-info">
+                    {editingProjectId === project.id ? (
+                      <form className="project-title-editor"
+                        onSubmit={event => {event.preventDefault();saveProjectName(project);}}>
+                        <input autoFocus maxLength={80} required aria-label="Новое название проекта"
+                          value={projectNameInput} onChange={event => setProjectNameInput(event.target.value)}
+                          onKeyDown={event => {if(event.key === "Escape")setEditingProjectId(null);}}
+                          onBlur={() => {if(editingProjectId === project.id && projectNameInput.trim())saveProjectName(project);}}/>
+                        <button type="submit" aria-label="Сохранить название">✓</button>
+                      </form>
+                    ) : (
+                      <button type="button" className="project-title-button" title="Переименовать"
+                        onClick={() => {setEditingProjectId(project.id);setProjectNameInput(projectDisplayName(project));}}>
+                        <strong>{projectDisplayName(project)}</strong>
+                      </button>
+                    )}
+                    <small>{project.draft.slides.length ? "Готов к редактированию" : "Черновик"} ·
+                      {" "}Изменён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</small>
+                  </div>
+                  <div className="project-actions">
                     <button className="project-download" type="button"
-                      onClick={() => downloadProjectBackup([project])}>Скачать</button>
+                      title="Скачать JSON-копию" onClick={() => downloadProjectBackup([project])}>
+                      <ProjectGlyph kind="download"/> Скачать
+                    </button>
                     <button className="project-duplicate" type="button"
                       disabled={projects.length >= 40} onClick={() => duplicateProject(project)}
                       aria-label={"Создать копию проекта " + projectDisplayName(project)}>
-                      Дублировать
+                      <ProjectGlyph kind="duplicate"/> Дублировать
                     </button>
                     <button className="project-delete" type="button" onClick={() => deleteProject(project)}
                       aria-label={"Удалить проект " + projectDisplayName(project)}>
-                      Удалить
+                      <ProjectGlyph kind="trash"/> Удалить
                     </button>
                   </div>
                 </article>
@@ -1216,9 +1249,6 @@ export default function App() {
               <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать →</button>
             </div>
           )}
-          <p className="projects-footnote">{accountsAvailable
-            ? "Проекты хранятся в этом браузере. Через аккаунт можно вручную перенести копии в облако или с другого устройства."
-            : "Проекты хранятся только в этом браузере. Аккаунты пока готовятся и не влияют на работу редактора."}</p>
         </main>
       ) : (
         <>

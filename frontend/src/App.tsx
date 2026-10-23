@@ -1045,7 +1045,7 @@ export default function App() {
           {accountsAvailable && <button type="button" className="account-header-trigger"
             onClick={() => setAccountDialogOpen(true)}
             aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
-            <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : <Icon name="mic" size={14}/>}</span>
+            <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : <Icon name="user" size={14}/>}</span>
             <span>{account ? "Мой аккаунт" : "Войти"}</span>
           </button>}
           {!!projectId && step === 3 && slides.length ? (

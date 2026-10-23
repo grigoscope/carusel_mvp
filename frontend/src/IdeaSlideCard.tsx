@@ -35,10 +35,11 @@ export function IdeaSlideCard({
     : slide.role === "closing" ? "Завершение карусели"
     : "Основная мысль";
   return <section className={`composer-card composer-card--${slide.role}`} aria-label={label}>
-    <div className={"composer-card-heading"+(slide.role==="content"?" composer-card-heading-draggable":"")}
-      draggable={slide.role==="content"} onDragStart={onDragStart} onDragEnd={onDragEnd}
-      title={slide.role==="content"?"Перетащи за заголовок для смены порядка":undefined}>
-      <div className="composer-card-identity">
+    <div className="composer-card-heading">
+      <div className={"composer-card-identity"+(slide.role==="content"?" composer-card-heading-draggable":"")}
+        draggable={slide.role==="content"}
+        onDragStart={onDragStart} onDragEnd={onDragEnd}
+        title={slide.role==="content"?"Перетащи за заголовок для смены порядка":undefined}>
         <span className="composer-card-index">{String(index+1).padStart(2,"0")}</span>
         <div className="composer-card-heading-text">
           <strong>{label}</strong>

@@ -17,12 +17,9 @@ services:
         value: production
       - key: CARUSEL_DEPLOYMENT_STAGE
         value: staging
-      - key: CARUSEL_ACCOUNTS_ENABLED
-        value: "0"
-      - key: CARUSEL_ACCOUNTS_PUBLIC_READY
-        value: "0"
-      - key: CARUSEL_MIGRATE_ON_START
-        value: "0"
+      # Opt-in flags intentionally absent: auth and migrations remain OFF
+      # until configured in the Render Environment after Neon/Resend validation.
+      # Blueprint sync must not overwrite explicit staging rollout switches.
       - key: CARUSEL_EMAIL_PROVIDER
         value: resend
       - key: CARUSEL_AUTH_RATE_SECRET

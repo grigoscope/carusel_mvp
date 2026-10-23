@@ -5,7 +5,7 @@ export type Platform =
   | "youtube_shorts" | "custom";
 export type Language = "ru" | "en";
 export type SlideRole = "cover" | "content" | "closing";
-export type ThemeName = "midnight" | "paper" | "electric" | "editorial" | "latte" | "clay" | "sage" | "sunset" | "ocean" | "aurora";
+export type ThemeName = "midnight" | "paper" | "electric" | "editorial" | "latte" | "clay" | "sage" | "sunset" | "ocean" | "aurora" | "noir" | "blush" | "forest" | "frost";
 
 export type TextBlockKey = "eyebrow" | "title" | "body";
 

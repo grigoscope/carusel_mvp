@@ -37,8 +37,8 @@ export function PremiumDialog({ open, onClose }: Props) {
         <div className="premium-sparkle" aria-hidden="true"><Icon name="sparkles" size={36}/></div>
         <h2 id="premium-title">Чуть больше магии для твоих слайдов.</h2>
         <p id="premium-description" className="premium-description">
-          Удаление фона появится в Premium. Сейчас мы готовим эту возможность — пока можно
-          посмотреть будущие тарифы.
+          Генерация каруселей с ИИ и удаление фона — функции Premium.
+          Возможности и тарифы пока в предварительном режиме; оплата не подключена.
         </p>
 
         <div className="premium-toggle-group" aria-label="Валюта">
@@ -72,7 +72,7 @@ export function PremiumDialog({ open, onClose }: Props) {
           Предварительные цены. Оплата не подключена, деньги не списываются.
           Доступ к Premium пока не предоставляется.
         </p>
-        <button type="button" className="premium-back" onClick={onClose}>Вернуться к редактору</button>
+        <button type="button" className="premium-back" onClick={onClose}>Вернуться в SwipeLab</button>
       </div>
     </dialog>
   );

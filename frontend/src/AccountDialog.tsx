@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AccountError, loginAccount, registerAccount, resendVerification,
-  requestPasswordReset, resetPassword, type Account
+  requestPasswordReset, resetPassword, type Account, type RemoteProjectSummary
 } from "./accountApi";
 import type { AccountEmailLink } from "./authLink";
 import { syncAccountModal } from "./accountModalLifecycle";
@@ -18,13 +18,17 @@ interface Props {
   onSignedOut: () => Promise<void>;
   onBackup: () => Promise<string>;
   onImport: () => Promise<string>;
+  onImportOne: (id: string) => Promise<string>;
+  onListCloud: () => Promise<RemoteProjectSummary[]>;
+  localProjectIds: string[];
   localCount: number;
 }
 type Mode = "login" | "register" | "recovery" | "verify" | "reset";
 
 export function AccountDialog({
   open, emailLink, emailVerificationBusy, emailVerificationError,
-  onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport, localCount
+  onClose, account, onAuthenticated, onSessionInvalidated, onSignedOut, onBackup, onImport,
+  onImportOne, onListCloud, localProjectIds, localCount
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>("login");
@@ -35,6 +39,11 @@ export function AccountDialog({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState(false);
+  const [cloudProjects, setCloudProjects] = useState<RemoteProjectSummary[] | null>(null);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudProblem, setCloudProblem] = useState("");
+  const cloudRequestId = useRef(0);
+  const localIds = new Set(localProjectIds);
 
   useEffect(() => {
     // The parent captures the link *before* this dialog mounts. A hidden
@@ -59,6 +68,44 @@ export function AccountDialog({
       setToken("");
     }
   }, [emailLink, mode]);
+
+  async function refreshCloudLibrary(): Promise<void> {
+    const requestId = ++cloudRequestId.current;
+    setCloudLoading(true);
+    setCloudProblem("");
+    try {
+      const items = await onListCloud();
+      if (requestId === cloudRequestId.current) setCloudProjects(items);
+    } catch (cause) {
+      if (requestId === cloudRequestId.current) {
+        setCloudProblem(cause instanceof Error ? cause.message : "Не удалось загрузить список.");
+      }
+    } finally {
+      if (requestId === cloudRequestId.current) setCloudLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!open || !account) {
+      cloudRequestId.current += 1;
+      setCloudProjects(null);
+      setCloudProblem("");
+      setCloudLoading(false);
+      return;
+    }
+    setCloudProjects(null);
+    void refreshCloudLibrary();
+    // Ignore stale API responses after closing the dialog or changing accounts.
+    return () => { cloudRequestId.current += 1; };
+  }, [open, account?.id, onListCloud]);
+
+  function executeCloudAction(action: () => Promise<string>): void {
+    void execute(async () => {
+      const result = await action();
+      await refreshCloudLibrary();
+      return result;
+    });
+  }
 
   function switchMode(next: Mode): void {
     setMode(next);
@@ -131,7 +178,7 @@ export function AccountDialog({
             <strong>Сохранить новые проекты в облако</strong>
             <p>Загрузим только отсутствующие проекты. Существующие облачные копии не перезапишем.</p>
             <button type="button" className="btn btn-primary" disabled={busy||localCount===0}
-              onClick={() => void execute(onBackup)}>
+              onClick={() => executeCloudAction(onBackup)}>
               {busy?"Подождите...":"Сохранить копии"}
             </button>
           </div>
@@ -139,11 +186,52 @@ export function AccountDialog({
             <strong>Загрузить проекты на это устройство</strong>
             <p>Добавим недостающие проекты из аккаунта. Локальные изменения останутся нетронутыми.</p>
             <button type="button" className="btn" disabled={busy}
-              onClick={() => void execute(onImport)}>
+              onClick={() => executeCloudAction(onImport)}>
               {busy?"Подождите...":"Загрузить копии"}
             </button>
           </div>
         </div>
+        <section className="account-library" aria-labelledby="account-library-title">
+          <div className="account-library-heading">
+            <div>
+              <h3 id="account-library-title">Мои облачные проекты</h3>
+              <small>{cloudProjects ? cloudProjects.length + " из 40 сохранено" : "Список копий в аккаунте"}</small>
+            </div>
+            <button type="button" className="account-library-refresh" disabled={busy || cloudLoading}
+              onClick={() => void refreshCloudLibrary()}>Обновить</button>
+          </div>
+          {cloudProblem && <p className="account-result account-problem" role="alert">
+            {cloudProblem} Можно попробовать обновить список.
+          </p>}
+          {cloudLoading && !cloudProjects ? <p className="account-library-note" role="status">
+            Загружаем список проектов…
+          </p> : cloudProjects?.length ? (
+            <ul className="account-library-list">
+              {cloudProjects.map(project => {
+                const alreadyLocal = localIds.has(project.id);
+                const localFull = localCount >= 40;
+                return <li key={project.id} className="account-library-row">
+                  <div className="account-library-details">
+                    <strong title={project.topic || "Без названия"}>
+                      {project.topic || "Без названия"}
+                    </strong>
+                    <small>Изменён {new Date(project.updated_at * 1000).toLocaleDateString("ru-RU")}</small>
+                  </div>
+                  {alreadyLocal ? <span className="account-library-local">На устройстве</span>
+                    : <button type="button" className="btn account-library-import"
+                        disabled={busy || cloudLoading || localFull}
+                        title={localFull ? "Достигнут лимит в 40 локальных проектов" : "Добавить без замены существующих"}
+                        onClick={() => executeCloudAction(() => onImportOne(project.id))}>
+                        Загрузить
+                      </button>}
+                </li>;
+              })}
+            </ul>
+          ) : !cloudLoading && !cloudProblem ? (
+            <p className="account-library-note">Пока нет облачных копий.
+              Нажми «Сохранить копии», чтобы перенести проекты с этого устройства.</p>
+          ) : null}
+        </section>
         <p className="account-privacy-note">Это ручной перенос, не автоматическая синхронизация.
           Копии на этом устройстве доступны и после выхода из аккаунта.
           Для общего компьютера лучше использовать отдельный профиль браузера.</p>

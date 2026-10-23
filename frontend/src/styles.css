@@ -1462,3 +1462,104 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   width:54px;height:54px;padding:11px;margin-bottom:5px;border-radius:50%;
   background:#e9d6c3;color:#76523d;
 }
+
+
+/* 2026-10 dashboard / drag + premium dictation refinements */
+.project-art {justify-content:flex-end;gap:12px;padding-top:34px}
+.project-favorite-star {
+  top:20px;left:20px;
+  width:34px;height:34px;min-width:34px;min-height:34px;
+  padding:0;margin:0;box-sizing:border-box;display:flex;
+  align-items:center;justify-content:center;line-height:0;
+  border:1px solid #ffffffa8;border-radius:50%;overflow:visible;
+}
+.project-favorite-star > svg {display:block;flex:none;transform:none;vertical-align:middle}
+.composer-card-heading-draggable {
+  cursor:grab;user-select:none;touch-action:pan-y;
+}
+.composer-card-heading-draggable:active {cursor:grabbing}
+.composer-card-heading-draggable:hover {background:#f8ebdf}
+.composer-card-heading-draggable:focus-within {outline:2px solid #b78869;outline-offset:-2px}
+.composer-drag-surface {border-radius:13px;transition:outline-color .12s ease}
+.composer-drag-surface.composer-drag-near {outline:2px dashed #ad8669;outline-offset:3px}
+.composer-insert-row.composer-drop-ready {background:#f0dfcc;border-radius:13px;outline:2px dashed #b88a62;outline-offset:-2px}
+.composer-remove-icon {
+  display:grid;place-items:center;width:35px;height:35px;min-width:35px;
+  padding:0;border-radius:9px;flex:none;
+}
+.composer-card-actions .composer-switch {order:1}
+.composer-card-actions .composer-remove-icon {order:2;margin-left:2px}
+.filmstrip-gap {width:32px;min-width:32px;flex:none;position:relative}
+.filmstrip-add {
+  box-sizing:border-box;width:26px;height:26px;min-width:26px;min-height:26px;
+  padding:0;line-height:0;display:flex;align-items:center;justify-content:center;
+  border-radius:50%;aspect-ratio:1;
+}
+.filmstrip-add > svg {display:block;flex:none}
+.mini-slide-shell.drop-before::before,
+.mini-slide-shell.drop-after::after {
+  content:"";position:absolute;top:-3px;bottom:-3px;z-index:6;
+  width:3px;border-radius:3px;background:#966747;pointer-events:none;
+}
+.mini-slide-shell.drop-before::before {left:-5px}
+.mini-slide-shell.drop-after::after {right:-5px}
+
+/* Dictation is centered on a single listening orb. Loudness drives CSS variable. */
+.ai-dialog--voice {max-width:min(560px,calc(100vw - 20px))}
+.ai-voice-panel {text-align:center;padding:26px clamp(18px,4vw,36px) 22px}
+.ai-voice-panel .ai-dialog-heading {margin-bottom:3px}
+.ai-voice-panel .ai-dialog-lead {margin:8px auto 4px;max-width:370px}
+.ai-voice-stage {
+  position:relative;isolation:isolate;width:min(100%,270px);height:216px;
+  display:grid;place-items:center;margin:5px auto -1px;
+}
+.ai-voice-halo {
+  position:absolute;top:50%;left:50%;border-radius:50%;pointer-events:none;
+  transition:transform .10s ease-out,opacity .10s ease-out;
+}
+.ai-voice-halo--outer {
+  width:174px;height:174px;margin:-87px;z-index:0;
+  background:radial-gradient(circle,#bd805c32 0%,#cf967a3a 30%,#e6b4a01a 57%,transparent 71%);
+  transform:scale(calc(1.2 + var(--voice-level,0)*1.0));
+  opacity:calc(.57 + var(--voice-level,0)*.36);
+  filter:blur(10px);
+}
+.ai-voice-halo--inner {
+  width:141px;height:141px;margin:-70.5px;z-index:1;
+  border:2px solid #b37b5b48;
+  background:radial-gradient(circle,#f2d4bb77,transparent 72%);
+  transform:scale(calc(1 + var(--voice-level,0)*.48));
+  box-shadow:0 0 calc(10px + var(--voice-level,0)*32px) #cf976269;
+}
+.ai-voice-orb {
+  --voice-level:0;position:relative;z-index:2;
+  width:108px;height:108px;min-width:108px;min-height:108px;padding:0;
+  border:1px solid #c99b74;border-radius:50%;display:flex;align-items:center;
+  justify-content:center;cursor:pointer;color:#fff8ee;
+  background:linear-gradient(145deg,#b47f62,#674332);
+  box-shadow:0 13px 32px #774c3b42,0 0 calc(8px + var(--voice-level,0)*38px) #cf976283;
+  transform:scale(calc(1 + var(--voice-level,0)*.13));
+  transition:transform .08s linear,box-shadow .08s linear;
+}
+.ai-voice-orb:focus-visible {outline:3px solid #7c6049;outline-offset:5px}
+.ai-voice-orb:disabled {cursor:wait;opacity:.7}
+.ai-voice-stage.is-recording .ai-voice-orb {
+  background:linear-gradient(145deg,#ce6d62,#8b3c44);
+}
+.ai-voice-status {min-height:19px;margin:0 0 19px;font-size:12px;color:#8e6c5b}
+.ai-voice-panel form {text-align:left}
+.ai-voice-textarea {
+  display:block;box-sizing:border-box;width:100%;min-height:72px;
+  padding:12px;border:1px solid #dcc8b7;border-radius:11px;
+  background:#fffdf9;color:#513d34;resize:vertical;
+  font:inherit;font-size:13px;line-height:1.5;
+}
+.ai-voice-panel form>label {display:block;font-size:12px;font-weight:750;margin:0 0 8px}
+.ai-voice-panel .ai-dialog-options {margin:14px 0 8px}
+.ai-voice-panel .ai-speech-disclaimer {margin:14px 0 0}
+@media (hover:none),(pointer:coarse) {
+  .composer-card-heading-draggable {cursor:default}
+}
+@media (prefers-reduced-motion:reduce) {
+  .ai-voice-orb,.ai-voice-halo {transition:none}
+}

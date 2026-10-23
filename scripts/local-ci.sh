@@ -18,6 +18,10 @@ echo "==> Checking deployment scripts syntax"
 while IFS= read -r -d '' file; do
   bash -n "${file}"
 done < <(find "${ROOT}/scripts" "${ROOT}/.githooks" -type f \( -name '*.sh' -o -name 'pre-push' \) -print0)
+sh -n "${ROOT}/scripts/deploy/entrypoint.sh"
+
+echo "==> Testing staging smoke and image packaging contracts"
+"${PYTHON_BIN}" -m unittest discover -s "${ROOT}/scripts/tests" -p 'test_*.py'
 
 echo "==> Python dependencies / backend tests"
 if [[ ! -x "${ROOT}/backend/.venv/bin/python" ]]; then

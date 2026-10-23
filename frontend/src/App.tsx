@@ -11,6 +11,7 @@ import {
   type Account
 } from "./accountApi";
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
+import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
@@ -37,6 +38,8 @@ function downloadBlob(blob: Blob, filename: string): void {
 export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectSearch, setProjectSearch] = useState("");
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const [backupImportBusy, setBackupImportBusy] = useState(false);
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [projectSort, setProjectSort] = useState<ProjectSort>("updated");
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
@@ -238,6 +241,45 @@ export default function App() {
       closeExportMenu();
     } catch {
       setError("Не удалось создать проект. Попробуй ещё раз.");
+    }
+  }
+
+  function downloadProjectBackup(selected: LocalProject[]): void {
+    try {
+      const content = createProjectBackup(selected);
+      downloadBlob(new Blob([content], {type: "application/json;charset=utf-8"}), backupFilename());
+      setError("");
+      setNotice(selected.length === 1 ? "Копия карусели скачана." : "Резервная копия проектов скачана.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось создать резервную копию.");
+    }
+  }
+
+  async function importProjectBackupFile(file: File): Promise<void> {
+    if (backupImportBusy) return;
+    setBackupImportBusy(true);
+    const snapshot = currentProjectsRef.current;
+    try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error("Размер файла не должен превышать 25 МБ.");
+      const content = await file.text();
+      const incoming = parseProjectBackup(content, snapshot);
+      if (snapshot !== currentProjectsRef.current) {
+        throw new Error("За время чтения файла проекты изменились. Попробуй импорт ещё раз.");
+      }
+      const merged = [...incoming, ...snapshot];
+      if (!persistProjects(merged)) {
+        throw new Error("Недостаточно места в браузере. Старые проекты не затронуты.");
+      }
+      setProjects(merged);
+      setProjectSearch("");
+      setFavoriteOnly(false);
+      setStorageWarning(false);
+      setError("");
+      setNotice("Восстановлено проектов: " + incoming.length + ". Исходные проекты не изменены.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось импортировать проекты.");
+    } finally {
+      setBackupImportBusy(false);
     }
   }
 
@@ -1027,6 +1069,22 @@ export default function App() {
             <h2>Мои проекты</h2>
             <span>{projects.length} из 40 · хранятся в этом браузере</span>
           </div>
+          <div className="projects-backup-actions" aria-label="Резервные копии проектов">
+            <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
+              onClick={() => downloadProjectBackup(projects)}>↓ Скачать все проекты</button>
+            <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
+              onClick={() => backupInputRef.current?.click()}>
+              {backupImportBusy ? "Импортируем…" : "↑ Восстановить из файла"}
+            </button>
+            <input ref={backupInputRef} type="file" accept=".json,application/json"
+              className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void importProjectBackupFile(file);
+              }}/>
+            <small>Файл содержит тексты и картинки. Храни его в надёжном месте.</small>
+          </div>
           {projects.length ? (<>
             <div className="projects-search">
               <label htmlFor="project-search">Поиск проектов</label>
@@ -1097,6 +1155,8 @@ export default function App() {
                       setEditingProjectId(project.id);
                       setProjectNameInput(projectDisplayName(project));
                     }}>Переименовать</button>
+                    <button className="project-download" type="button"
+                      onClick={() => downloadProjectBackup([project])}>Скачать</button>
                     <button className="project-duplicate" type="button"
                       disabled={projects.length >= 40} onClick={() => duplicateProject(project)}
                       aria-label={"Создать копию проекта " + projectDisplayName(project)}>

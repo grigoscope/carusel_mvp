@@ -373,6 +373,19 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 .projects-empty p { max-width: 340px; margin: 0 auto 20px; color: #998171; font-size: 13px; line-height: 1.65; }
 .projects-footnote { margin: 24px 0 0; color: #9b887c; font-size: 12px; line-height: 1.7; }
 
+/* Portable JSON backups for browser-only users. */
+.projects-backup-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
+  margin: 0 0 25px;
+}
+.projects-backup-actions .btn { min-height: 39px; padding: 9px 12px; font-size: 12px; }
+.projects-backup-actions small { color: #998171; font-size: 11px; line-height: 1.5; }
+.projects-backup-input { display: none; }
+@media (max-width: 440px) {
+  .projects-backup-actions { align-items: stretch; flex-direction: column; }
+  .projects-backup-actions .btn { width: 100%; }
+}
+
 /* Horizontal step navigation: direct return to earlier steps. */
 .wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px clamp(20px, 4vw, 50px); border-bottom: 1px solid var(--stroke); background: #fffaf4; }
 .wizard-home { flex: none; min-height: 39px; padding: 8px 12px; border: 1px solid transparent; border-radius: 11px; background: transparent; color: #775746; font-size: 12px; font-weight: 750; }

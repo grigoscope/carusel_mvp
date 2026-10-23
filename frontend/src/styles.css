@@ -1327,3 +1327,56 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 .project-favorite-star > svg { display: block; }
 .export-trigger > svg, .export-trigger .chevron > svg { vertical-align: middle; }
 .premium-sparkle > svg { display: block; margin: auto; }
+
+
+/* Premium voice-to-carousel entry lives next to New Project. */
+.projects-hero-actions {display:flex;align-items:center;gap:13px;flex-wrap:wrap}
+.ai-entry-wrap {position:relative}
+.ai-entry-button {
+  width:53px;height:53px;display:grid;place-items:center;position:relative;
+  border:1px solid #bd9777;border-radius:16px;background:#fff5e9;color:#79513d;
+  cursor:pointer;transition:transform .18s ease,border-color .18s ease;
+}
+.ai-entry-button:hover {transform:translateY(-2px);border-color:#80553c}
+.ai-entry-premium {
+  position:absolute;right:-13px;top:-11px;display:flex;gap:2px;align-items:center;
+  border-radius:10px;background:#6b483d;color:#fff5e9;border:2px solid #fffaf4;
+  padding:3px 5px;font-size:9px;font-weight:800;letter-spacing:.02em;
+}
+.ai-entry-hint {
+  position:absolute;top:calc(100% + 14px);left:50%;transform:translateX(-50%);
+  z-index:60;width:max-content;max-width:min(300px,calc(100vw - 35px));
+  display:flex;align-items:center;gap:9px;background:#5c4337;color:#fffaf1;
+  padding:11px 12px;border-radius:12px;box-shadow:0 12px 32px #4b312a40;
+  font-size:12px;line-height:1.4;
+}
+.ai-entry-hint::before {content:"";position:absolute;top:-5px;left:50%;width:10px;height:10px;background:#5c4337;transform:translateX(-50%) rotate(45deg)}
+.ai-entry-hint button {display:grid;place-items:center;border:0;background:transparent;color:inherit;cursor:pointer;padding:4px}
+.ai-entry-hint > svg {flex:none}
+.ai-dialog {border:0;padding:0;background:transparent;max-width:min(590px,calc(100vw - 24px));width:100%;overflow:visible}
+.ai-dialog::backdrop {background:#34231dbb;backdrop-filter:blur(5px)}
+.ai-dialog-panel {position:relative;padding:27px;background:#fffcf7;border-radius:23px;box-shadow:0 25px 80px #24150b55;color:#60493d}
+.ai-dialog-heading {display:flex;align-items:center;gap:12px;margin-bottom:17px}
+.ai-dialog-icon {width:45px;height:45px;border-radius:13px;background:#f0dbc8;display:grid;place-items:center;color:#8a6045}
+.ai-premium-label {display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:25px;background:#6b483d;color:#fff5e9;font-size:10px;font-weight:800}
+.ai-dialog-close {margin-left:auto;display:grid;place-items:center;width:33px;height:33px;border:0;background:#f5e8dd;border-radius:10px;cursor:pointer;color:inherit}
+.ai-dialog h2 {font:500 clamp(25px,4vw,35px)/1.15 Georgia,serif;margin:0 0 11px}
+.ai-dialog-lead {font-size:13px;line-height:1.65;color:#8b7364;margin:0 0 21px}
+.ai-dialog form>label {display:block;font-size:12px;font-weight:750;margin-bottom:7px}
+.ai-prompt-wrap {position:relative}
+.ai-prompt-wrap textarea {width:100%;resize:vertical;min-height:130px;padding:15px 15px 45px;font:inherit;font-size:13px;line-height:1.55;border:1px solid #dac8b9;border-radius:13px;background:#fff;color:#573e31}
+.ai-speech-button {position:absolute;bottom:12px;left:13px;display:inline-flex;align-items:center;gap:7px;border:1px solid #d6bca5;background:#fff6ea;color:#79553d;border-radius:9px;padding:6px 11px;cursor:pointer;font-size:11px}
+.ai-speech-button.recording {background:#fee7e5;border-color:#c97768;color:#ac3e32}
+.ai-dialog-options {display:grid;grid-template-columns:1fr 1fr;gap:17px;margin:17px 0}
+.ai-dialog-options label {display:flex;flex-direction:column;gap:10px;font-size:12px;font-weight:650}
+.ai-dialog-options input[type="range"] {width:100%;accent-color:#8b5d41}
+.ai-dialog-options select {width:100%;min-height:40px;padding:7px;border:1px solid #ddc9b4;border-radius:9px;background:#fffaf4;color:#624737}
+.ai-dialog-error {color:#a23d2a;font-size:12px}
+.ai-dialog-paywall {display:flex;align-items:center;gap:8px;background:#f6e8d9;border-radius:10px;padding:12px;font-size:11px;line-height:1.4}
+.ai-dialog-submit {width:100%;display:flex;gap:8px;align-items:center;justify-content:center;margin-top:13px;padding:13px}
+@media (max-width:540px) {
+  .ai-dialog-panel {padding:19px;max-height:calc(100dvh - 32px);overflow:auto}
+  .ai-dialog-options {grid-template-columns:1fr;gap:14px}
+  .ai-entry-hint {left:auto;right:-6px;transform:none}
+}
+@media (prefers-reduced-motion: reduce) {.ai-entry-button {transition:none}}

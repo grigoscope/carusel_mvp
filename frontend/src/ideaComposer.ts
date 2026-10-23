@@ -12,6 +12,44 @@ export function newContentSlide(makeId: () => string): Slide {
   return {id:makeId(),order:0,role:"content",eyebrow:"СЛАЙД",title:"",body:""};
 }
 
+/** Fixed structural prompts only; the author writes every title and description. */
+export const composerPresets = [
+  { id:"steps", name:"Инструкция", description:"5 шагов + обложка и финал",
+    stages:["ШАГ 1","ШАГ 2","ШАГ 3","ШАГ 4","ШАГ 5"] },
+  { id:"case", name:"Кейс", description:"Контекст → проблема → решение → результат",
+    stages:["КОНТЕКСТ","ПРОБЛЕМА","РЕШЕНИЕ","РЕЗУЛЬТАТ"] },
+  { id:"list", name:"Подборка", description:"5 отдельных идей или советов",
+    stages:["ПУНКТ 1","ПУНКТ 2","ПУНКТ 3","ПУНКТ 4","ПУНКТ 5"] }
+] as const;
+export type ComposerPresetId = typeof composerPresets[number]["id"];
+
+/** Only empty, two-card plans accept a preset. Never erase authored slides. */
+export function applyComposerPreset(
+  slides: Slide[], presetId: ComposerPresetId, makeId: () => string
+): Slide[] {
+  if (slides.length !== 2 || slides[0]?.role !== "cover" || slides[1]?.role !== "closing") {
+    return slides;
+  }
+  const preset = composerPresets.find(item => item.id === presetId);
+  if (!preset) return slides;
+  const middle = preset.stages.map(label => ({
+    ...newContentSlide(makeId), eyebrow:label
+  }));
+  return [slides[0],...middle,slides[1]]
+    .map((slide,index) => ({...slide,order:index+1}));
+}
+
+/** Move only content cards. Cover and final remain fixed, IDs stay stable. */
+export function moveIdeaCard(slides: Slide[], id: string, direction: -1 | 1): Slide[] {
+  const position = slides.findIndex(slide => slide.id === id && slide.role === "content");
+  const target = position + direction;
+  if (position <= 0 || position >= slides.length - 1 ||
+      target <= 0 || target >= slides.length - 1) return slides;
+  const result = [...slides];
+  [result[position], result[target]] = [result[target], result[position]];
+  return result.map((slide,index) => ({...slide,order:index+1}));
+}
+
 export function validateIdeaSlides(slides: Slide[]): boolean {
   if (slides.length<2 || slides.length>30 || slides[0]?.role!=="cover" ||
       slides[slides.length-1]?.role!=="closing") return false;

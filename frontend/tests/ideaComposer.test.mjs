@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { newIdeaSlides, insertIdeaCard, removeIdeaCard, composeSlides,
-  validateIdeaSlides, legacyOutlineToCards, reconcileComposedSlides } from "../.tmp-tests/ideaComposer.js";
+  validateIdeaSlides, legacyOutlineToCards, reconcileComposedSlides,
+  applyComposerPreset, composerPresets, moveIdeaCard } from "../.tmp-tests/ideaComposer.js";
 
 let next=0;const id=()=>String(++next);
 test("new projects start with editable cover and final card on one screen",()=>{
@@ -113,4 +114,65 @@ test("old single rendered slide can be edited without losing its ID",()=>{
   assert.equal(cards.length,2);
   assert.equal(cards[0].id,"old-id");
   assert.equal(reconcileComposedSlides(cards,old)[0].image,old[0].image);
+});
+
+test("quick presets create editable blank headings without invented copy", () => {
+  for (const preset of composerPresets) {
+    const fresh = newIdeaSlides(id);
+    fresh[0].title = "Заголовок автора";
+    const output = applyComposerPreset(fresh,preset.id,id);
+    assert.equal(output.length,preset.stages.length+2);
+    assert.equal(output[0].id,fresh[0].id);
+    assert.equal(output.at(-1).id,fresh[1].id);
+    assert.deepEqual(output.slice(1,-1).map(card=>card.eyebrow),[...preset.stages]);
+    assert.ok(output.slice(1,-1).every(card=>card.title==="" && card.body===""));
+    assert.deepEqual(output.map(card=>card.order),
+      Array.from({length:output.length},(_,i)=>i+1));
+    assert.equal(fresh.length,2);
+    assert.equal(fresh[0].title,"Заголовок автора");
+  }
+});
+
+test("preset cannot silently replace a plan with authored content", () => {
+  const fresh = newIdeaSlides(id);
+  const authored = insertIdeaCard(fresh,id);
+  authored[1].title="Не стирать";
+  assert.equal(applyComposerPreset(authored,"steps",id),authored);
+  assert.equal(authored[1].title,"Не стирать");
+});
+
+test("reordering cards preserves the cover/final and stable slide identity", () => {
+  let plan=newIdeaSlides(id);
+  plan=insertIdeaCard(plan,id);
+  plan=insertIdeaCard(plan,id);
+  plan[0].title="Обложка";
+  plan[1].title="Первый";
+  plan[2].title="Второй";
+  const originalIds=plan.map(card=>card.id);
+  const moved=moveIdeaCard(plan,plan[1].id,1);
+  assert.deepEqual(moved.map(x=>x.id),
+    [originalIds[0],originalIds[2],originalIds[1],originalIds[3]]);
+  assert.deepEqual(moved.map(x=>x.order),[1,2,3,4]);
+  assert.equal(moveIdeaCard(moved,moved[1].id,-1),moved,
+    "first content card cannot move over cover");
+  assert.equal(moveIdeaCard(moved,moved[2].id,1),moved,
+    "last content card cannot move over ending");
+  assert.deepEqual(plan.map(x=>x.id),originalIds);
+});
+
+test("reordering planned cards does not detach art from corresponding IDs", () => {
+  let plan=newIdeaSlides(id);
+  plan=insertIdeaCard(plan,id);
+  plan=insertIdeaCard(plan,id);
+  plan[0].title="Обложка";
+  plan[1].title="Первый";
+  plan[2].title="Второй";
+  const rendered=composeSlides(plan).map(card=>({
+    ...card,image:"data:image/png;base64,AAAA",imageX:.3,imageY:.4
+  }));
+  const reordered=moveIdeaCard(plan,plan[1].id,1);
+  const rebuilt=reconcileComposedSlides(reordered,rendered);
+  assert.equal(rebuilt[2].id,plan[1].id);
+  assert.equal(rebuilt[2].image,rendered[1].image);
+  assert.equal(rebuilt[2].imageX,.3);
 });

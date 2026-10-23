@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { canvasDimensions, drawSlide } from "./canvas";
 import type { Platform, Slide, ThemeName } from "./types";
 
@@ -14,13 +14,13 @@ interface Props {
   handle: string;
   onChange: (field:"title"|"body"|"eyebrow",value:string)=>void;
   onDelete?:()=>void;
-  onMoveUp?:()=>void;
-  onMoveDown?:()=>void;
+  onDragStart?: (event: DragEvent<HTMLElement>)=>void;
+  onDragEnd?: ()=>void;
 }
 
 /** Reusable per-card edit/preview switch. Preview uses exactly the export Canvas. */
 export function IdeaSlideCard({
-  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete,onMoveUp,onMoveDown
+  slide,index,total,platform,ratioWidth,ratioHeight,theme,handle,onChange,onDelete,onDragStart,onDragEnd
 }:Props){
   const [preview,setPreview]=useState(false);
   const canvasRef=useRef<HTMLCanvasElement>(null);
@@ -35,7 +35,9 @@ export function IdeaSlideCard({
     : slide.role === "closing" ? "Завершение карусели"
     : "Основная мысль";
   return <section className={`composer-card composer-card--${slide.role}`} aria-label={label}>
-    <div className="composer-card-heading">
+    <div className={"composer-card-heading"+(slide.role==="content"?" composer-card-heading-draggable":"")}
+      draggable={slide.role==="content"} onDragStart={onDragStart} onDragEnd={onDragEnd}
+      title={slide.role==="content"?"Перетащи за заголовок для смены порядка":undefined}>
       <div className="composer-card-identity">
         <span className="composer-card-index">{String(index+1).padStart(2,"0")}</span>
         <div className="composer-card-heading-text">
@@ -44,21 +46,16 @@ export function IdeaSlideCard({
         </div>
       </div>
       <div className="composer-card-actions">
-        {slide.role === "content" && <div className="composer-move-controls" role="group"
-          aria-label={"Изменить порядок: "+label}>
-          <button type="button" disabled={!onMoveUp} onClick={onMoveUp}
-            aria-label={"Поднять "+label+" выше"} title="Переместить вверх"><Icon name="chevron-up" size={15}/></button>
-          <button type="button" disabled={!onMoveDown} onClick={onMoveDown}
-            aria-label={"Опустить "+label+" ниже"} title="Переместить вниз"><Icon name="chevron-down" size={15}/></button>
-        </div>}
-        {onDelete && <button type="button" className="composer-remove" onClick={onDelete}
-          aria-label={"Удалить "+label}>Удалить</button>}
         <div className="composer-switch" role="group" aria-label={"Режим "+label}>
           <button type="button" aria-pressed={!preview} className={!preview?"active":""}
             onClick={()=>setPreview(false)}>Редактор</button>
           <button type="button" aria-pressed={preview} className={preview?"active":""}
             onClick={()=>setPreview(true)}>Превью</button>
         </div>
+        {onDelete && <button type="button" className="composer-remove composer-remove-icon"
+          onClick={onDelete} title="Удалить слайд" aria-label={"Удалить "+label}>
+          <Icon name="trash" size={17}/>
+        </button>}
       </div>
     </div>
     {preview ? <div className="composer-preview">

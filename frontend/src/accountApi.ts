@@ -122,5 +122,13 @@ export function generatePremiumCarousel(payload: {
 }): Promise<AiGenerationResult> {
   return send<AiGenerationResult>("/ai/carousels/generate",{
     method:"POST",body:JSON.stringify(payload)
-  },true);
+  },true).catch((cause:unknown)=>{
+    if(cause instanceof AccountError && cause.status===403)
+      throw new Error("Для генерации нужен активный Premium. Проверь вход и подписку.");
+    if(cause instanceof AccountError && cause.status===503)
+      throw new Error("ИИ ещё не настроен на сервере. Генерация временно недоступна.");
+    if(cause instanceof AccountError && cause.status===429)
+      throw new Error("Генерации происходят слишком часто. Попробуй позже.");
+    throw cause;
+  });
 }

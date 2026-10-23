@@ -93,3 +93,12 @@ class SmokeContractTests(TestCase):
                                   text=True, capture_output=True, timeout=5)
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn("Refusing automatic migrations", rejected.stderr)
+
+    def test_render_blueprint_does_not_reset_private_account_rollout_flags(self):
+        """Missing opt-in flags are safely disabled; an env override must survive Blueprint sync."""
+        blueprint = (ROOT / "render.yaml").read_text()
+        self.assertIn("plan: free", blueprint)
+        self.assertIn("autoDeployTrigger: off", blueprint)
+        self.assertNotIn("key: CARUSEL_ACCOUNTS_ENABLED", blueprint)
+        self.assertNotIn("key: CARUSEL_ACCOUNTS_PUBLIC_READY", blueprint)
+        self.assertNotIn("key: CARUSEL_MIGRATE_ON_START", blueprint)

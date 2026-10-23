@@ -1383,3 +1383,11 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 @media (prefers-reduced-motion: reduce) {.ai-entry-button {transition:none}}
 
 .ai-speech-disclaimer {font-size:10px;line-height:1.5;color:#967d6a;margin:7px 0 13px}
+
+/* Legacy CSS targeted textual spans; SVG redesign uses real icons. */
+.brand-title > .swipelab-wordmark {color:inherit;}
+.brand-title .swipelab-wordmark > span {color:#bc906e;}
+.project-add-card > svg {
+  width:54px;height:54px;padding:11px;margin-bottom:5px;border-radius:50%;
+  background:#e9d6c3;color:#76523d;
+}

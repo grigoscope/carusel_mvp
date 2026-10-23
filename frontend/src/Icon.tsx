@@ -18,7 +18,7 @@ export function Icon({name, size=18, filled=false, ...rest}: SVGProps<SVGSVGElem
     upload:<><path d="M12 17V4m-4 4 4-4 4 4M4 17v3h16v-3"/></>,
     copy:<><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>,
     trash:<><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6m4-6v6"/></>,
-    star:<path d="m12 2 3.1 6.4 7.1 1-5.1 5 .9 7-6-3.3-6.3 3.3 1.2-7-5.1-5 7.1-1L12 2Z"/>,
+    star:<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z"/>,
     "chevron-down":<path d="m6 9 6 6 6-6"/>,
     "chevron-up":<path d="m6 15 6-6 6 6"/>,
     "chevron-left":<path d="m15 6-6 6 6 6"/>,

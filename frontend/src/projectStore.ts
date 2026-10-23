@@ -34,7 +34,8 @@ const PROJECTS_KEY = "swipelab_projects_v1";
 const LEGACY_KEY = "carusel_draft_v1";
 const THEMES: ThemeName[] = [
   "midnight", "paper", "electric", "editorial", "latte",
-  "clay", "sage", "sunset", "ocean", "aurora"
+  "clay", "sage", "sunset", "ocean", "aurora",
+  "noir", "blush", "forest", "frost"
 ];
 const PLATFORMS: Platform[] = [
   "instagram_portrait", "instagram_square", "instagram_stories", "linkedin",

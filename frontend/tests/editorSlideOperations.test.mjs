@@ -49,6 +49,10 @@ test("duplicate middle or endpoint becomes independent content and respects fina
   assert.equal(cloned[2].role,"content");
   assert.notEqual(cloned[2].id,cloned[1].id);
   assert.equal(cloned[2].image,cloned[1].image);
+  assert.notEqual(cloned[2].textBlocks,source[1].textBlocks);
+  assert.notEqual(cloned[2].textBlocks.title,source[1].textBlocks.title);
+  cloned[2].textBlocks.title.fontScale=.5;
+  assert.equal(source[1].textBlocks.title.fontScale,2);
   const ending=duplicateEditorSlideAt(source,source[3].id,id);
   assert.equal(ending[3].role,"content");
   assert.equal(ending[4].id,source[3].id);

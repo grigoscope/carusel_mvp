@@ -52,9 +52,7 @@ export function PremiumDialog({ open, account, onClose, onRequireLogin }: Props)
         throw new Error("Не удалось подготовить письмо. Попробуй позже.");
       }
       setDraftMailto(result.mailto_url);
-      setNotice(result.telegram_notified
-        ? "Telegram-уведомление отправлено. Осталось отправить подготовленное письмо."
-        : "Письмо подготовлено. Отправь его через почтовый клиент, чтобы мы получили заявку.");
+      setNotice("Письмо подготовлено. Отправь его через почтовый клиент, чтобы мы получили заявку.");
       // A mailto link opens the OS email compose window. No payment occurs.
       window.location.href = result.mailto_url;
     } catch (cause) {

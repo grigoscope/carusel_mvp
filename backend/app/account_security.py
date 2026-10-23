@@ -6,6 +6,7 @@ persisted in throttle keys. All authentication flows are opt-in.
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import smtplib
@@ -23,6 +24,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from .auth_service import normalized_email, token_hash
 from .database import Account, AccountActionToken, AuthThrottle, utc_timestamp
+
+logger = logging.getLogger(__name__)
 
 VERIFY_TTL = 24 * 60 * 60
 RESET_TTL = 30 * 60
@@ -168,9 +171,20 @@ def _send_resend_email(address: str, subject: str, body: str) -> None:
     try:
         with urlopen(request, timeout=12) as response:
             if response.status not in (200, 201):
+                # Only the numeric status is safe to log, never response bodies.
+                logger.warning("Resend delivery failed: unexpected_http_status=%d", response.status)
                 raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить")
-    except (HTTPError, URLError, OSError, ValueError, TimeoutError):
-        # Never surface provider responses: they may contain sensitive details.
+    except HTTPError as error:
+        # Do not log str(error), headers, the URL, response or the email payload.
+        logger.warning("Resend delivery failed: http_status=%d", error.code)
+        raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить") from None
+    except (URLError, OSError, ValueError, TimeoutError) as error:
+        # Reasons may contain credentials or sensitive request details. Log only
+        # exception *types*, which distinguish TLS/DNS/timeout/network failures.
+        reason = getattr(error, "reason", None)
+        logger.warning("Resend delivery failed: transport=%s reason_type=%s",
+                       type(error).__name__,
+                       type(reason).__name__ if reason is not None else "none")
         raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить") from None
 
 

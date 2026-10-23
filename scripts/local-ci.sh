@@ -48,6 +48,7 @@ echo "==> Frontend dependencies / TypeScript / production build"
   npm run test:history
   npm run test:composer
   npm run test:slide-strip
+  npm run test:ai
   npm run test:cloud
   npm run test:premium
   npm run build

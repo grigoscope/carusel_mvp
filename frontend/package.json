@@ -18,6 +18,7 @@
     "test:richtext": "tsc src/richText.ts src/textLayout.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/richText.test.mjs",
     "test:history": "tsc src/history.ts src/projectStore.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/history.test.mjs",
     "test:composer": "tsc src/ideaComposer.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/ideaComposer.test.mjs",
+    "test:slide-strip": "tsc src/editorSlideOperations.ts src/ideaComposer.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/editorSlideOperations.test.mjs",
     "test:cloud": "tsc src/cloudTransfer.ts src/projectStore.ts src/accountApi.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/cloudTransfer.test.mjs"
   },
   "dependencies": {

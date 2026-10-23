@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { premiumQuote, type BillingCurrency, type BillingPeriod } from "./premium";
 
@@ -31,9 +32,9 @@ export function PremiumDialog({ open, onClose }: Props) {
       }}>
       <div className="premium-panel">
         <button type="button" className="premium-close" onClick={onClose}
-          aria-label="Закрыть окно Premium">×</button>
+          aria-label="Закрыть окно Premium"><Icon name="close" size={18}/></button>
         <span className="premium-eyebrow">SWIPELAB · PREMIUM</span>
-        <div className="premium-sparkle" aria-hidden="true">✳</div>
+        <div className="premium-sparkle" aria-hidden="true"><Icon name="sparkles" size={36}/></div>
         <h2 id="premium-title">Чуть больше магии для твоих слайдов.</h2>
         <p id="premium-description" className="premium-description">
           Удаление фона появится в Premium. Сейчас мы готовим эту возможность — пока можно

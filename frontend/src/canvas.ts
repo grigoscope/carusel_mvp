@@ -32,6 +32,22 @@ export const themes: Record<ThemeName, Palette> = {
   aurora: {
     background: "#523c75", foreground: "#fff8f3", muted: "#e4d7eb", accent: "#ffd1ba",
     gradient: { from: "#392d6a", to: "#b56591" }
+  },
+  noir: {
+    background: "#101317", foreground: "#f7f5ee", muted: "#b0b5b7",
+    accent: "#e4c16a", frame: true
+  },
+  blush: {
+    background: "#f6dce4", foreground: "#563144", muted: "#805767",
+    accent: "#a83265", gradient: { from: "#fde7da", to: "#e6b8cf" }
+  },
+  forest: {
+    background: "#173e32", foreground: "#f3f5e9", muted: "#bad1c3",
+    accent: "#f1ca77", gradient: { from: "#0f322d", to: "#436c54" }
+  },
+  frost: {
+    background: "#e1f3f7", foreground: "#163a56", muted: "#4a7288",
+    accent: "#277fb4", gradient: { from: "#f2fbff", to: "#bedde8" }, frame: true
   }
 };
 

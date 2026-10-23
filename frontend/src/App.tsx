@@ -24,7 +24,7 @@ import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
+import { applyComposerPreset, composerPresets, moveIdeaCardToGap, targetDropGap, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -71,6 +71,8 @@ export default function App() {
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const draggingSlideRef = useRef<string | null>(null);
+  const draggingIdeaRef = useRef<string | null>(null);
+  const [ideaDropGap, setIdeaDropGap] = useState<number | null>(null);
   const [dropGap, setDropGap] = useState<number | null>(null);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
@@ -541,8 +543,14 @@ export default function App() {
     setDraft(old=>({...old,ideaSlides:removeIdeaCard(old.ideaSlides,id)}));
   }
 
-  function reorderIdeaSlide(id: string, direction: -1 | 1): void {
-    setDraft(old => ({...old,ideaSlides:moveIdeaCard(old.ideaSlides,id,direction)}));
+  function reorderIdeaSlideToGap(id: string, gap: number): void {
+    setDraft(old=>({...old,ideaSlides:moveIdeaCardToGap(old.ideaSlides,id,gap)}));
+    draggingIdeaRef.current=null;
+    setIdeaDropGap(null);
+  }
+  function clearIdeaDrag(): void {
+    draggingIdeaRef.current=null;
+    setIdeaDropGap(null);
   }
 
   function applyBlankStructure(preset: typeof composerPresets[number]["id"]): void {
@@ -1260,7 +1268,9 @@ export default function App() {
               </button>
               <div className="ai-entry-wrap">
                 <button type="button" className="ai-entry-button" onClick={() => {
-                  setAiHintOpen(false);setAiDialogOpen(true);
+                  setAiHintOpen(false);
+                  if(account?.plan==="premium")setAiDialogOpen(true);
+                  else setPremiumOpen(true);
                 }} aria-label="Создать карусель с ИИ — Premium" title="Создать карусель с ИИ">
                   <Icon name="mic" size={21}/>
                   <span className="ai-entry-premium"><Icon name="sparkles" size={11}/> PRO</span>
@@ -1281,12 +1291,12 @@ export default function App() {
               <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
                 onClick={() => downloadProjectBackup(projects)}
                 title="Экспортировать все проекты в JSON-файл на устройство">
-                <Icon name="download" size={15}/> Экспорт проектов
+                <Icon name="upload" size={15}/> Экспорт проектов
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
                 onClick={() => backupInputRef.current?.click()}
                 title="Импортировать проекты из JSON-файла в этот браузер">
-                {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
+                <Icon name="download" size={15}/> {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
               </button>
               <input ref={backupInputRef} type="file" accept=".json,application/json"
                 className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
@@ -1349,7 +1359,6 @@ export default function App() {
                           : themes[project.draft.theme].background,
                         color: themes[project.draft.theme].foreground
                       }}>
-                        <span className="project-art-label">SWIPELAB</span>
                         <strong>{project.draft.slides[0]?.title || project.draft.ideaSlides[0]?.title || projectDisplayName(project)}</strong>
                         <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
                       </span>
@@ -1359,7 +1368,7 @@ export default function App() {
                       aria-label={(project.draft.favorite ? "Убрать из избранного: " : "Добавить в избранное: ") + projectDisplayName(project)}
                       title={project.draft.favorite ? "Убрать из избранного" : "Добавить в избранное"}
                       onClick={() => toggleProjectFavorite(project)}>
-                      <Icon name="star" size={20} filled={!!project.draft.favorite}/>
+                      <Icon name="star" size={17} filled={!!project.draft.favorite}/>
                     </button>
                   </div>
                   <div className="project-info">
@@ -1477,29 +1486,55 @@ export default function App() {
 
               {step === 1 && <div className="section">
                   <div className="composer-stack" aria-label="Последовательность слайдов">
-                    {ideaSlides.map((slide, index) => (
+                    {ideaSlides.map((slide,index)=>(
                       <div className="composer-stack-entry" key={slide.id}>
-                        {index > 0 && (
-                          <div className="composer-insert-row">
-                            <button type="button" className="composer-add"
-                              onClick={() => addIdeaSlide(index)}
-                              disabled={ideaSlides.length >= 30}
-                              title={ideaSlides.length >= 30 ? "Максимум 30 слайдов" : "Вставить слайд здесь"}
-                              aria-label={`Добавить слайд между ${index} и ${index + 1}`}>
-                              <span className="composer-add-icon" aria-hidden="true"><Icon name="plus" size={20}/></span>
-                              <span>Добавить слайд</span>
-                            </button>
-                          </div>
-                        )}
-                        <IdeaSlideCard slide={slide} index={index} total={ideaSlides.length}
-                          platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
-                          theme={theme} handle={handle}
-                          onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
-                          onMoveUp={slide.role === "content" && index > 1
-                            ? () => reorderIdeaSlide(slide.id,-1) : undefined}
-                          onMoveDown={slide.role === "content" && index < ideaSlides.length-2
-                            ? () => reorderIdeaSlide(slide.id,1) : undefined}
-                          onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
+                        {index>0 && <div className={"composer-insert-row"+(ideaDropGap===index?" composer-drop-ready":"")}
+                          onDragOver={event=>{
+                            if(!draggingIdeaRef.current)return;
+                            event.preventDefault();event.dataTransfer.dropEffect="move";setIdeaDropGap(index);
+                          }}
+                          onDrop={event=>{
+                            if(!draggingIdeaRef.current)return;
+                            event.preventDefault();reorderIdeaSlideToGap(draggingIdeaRef.current,index);
+                          }}>
+                          <button type="button" className="composer-add" onClick={()=>addIdeaSlide(index)}
+                            disabled={ideaSlides.length>=30} title="Добавить слайд здесь"
+                            aria-label={`Добавить слайд перед ${index+1}`}>
+                            <span className="composer-add-icon"><Icon name="plus" size={20}/></span>
+                            <span>Добавить слайд</span>
+                          </button>
+                        </div>}
+                        <div className={"composer-drag-surface"+
+                            (draggingIdeaRef.current&&ideaDropGap!==null&&
+                              (ideaDropGap===index||ideaDropGap===index+1)?" composer-drag-near":"")}
+                          onDragOver={event=>{
+                            if(!draggingIdeaRef.current)return;
+                            event.preventDefault();event.dataTransfer.dropEffect="move";
+                            const rect=event.currentTarget.getBoundingClientRect();
+                            const gap=targetDropGap(index,ideaSlides.length,event.clientY>rect.top+rect.height/2);
+                            setIdeaDropGap(gap);
+                          }}
+                          onDrop={event=>{
+                            if(!draggingIdeaRef.current)return;
+                            event.preventDefault();
+                            const rect=event.currentTarget.getBoundingClientRect();
+                            const gap=targetDropGap(index,ideaSlides.length,event.clientY>rect.top+rect.height/2);
+                            reorderIdeaSlideToGap(draggingIdeaRef.current,gap);
+                          }}>
+                          <IdeaSlideCard slide={slide} index={index} total={ideaSlides.length}
+                            platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
+                            theme={theme} handle={handle}
+                            onChange={(field,value)=>updateIdeaSlide(slide.id,field,value)}
+                            onDragStart={slide.role==="content" ? event=>{
+                              draggingIdeaRef.current=slide.id;
+                              event.dataTransfer.effectAllowed="move";
+                              event.dataTransfer.setData("text/plain",slide.id);
+                            }:undefined}
+                            onDragEnd={clearIdeaDrag}
+                            onKeyReorder={slide.role==="content" ? direction=>
+                              reorderIdeaSlideToGap(slide.id,index+(direction===-1?-1:2)):undefined}
+                            onDelete={slide.role==="content"?()=>deleteIdeaSlide(slide.id):undefined}/>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1537,7 +1572,7 @@ export default function App() {
                       ? `linear-gradient(135deg, ${themes[name].gradient.from}, ${themes[name].gradient.to})`
                       : themes[name].background, color: themes[name].foreground
                   }}>Aa<span style={{ background: themes[name].accent }} /></span>
-                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial", latte: "Latte", clay: "Clay", sage: "Sage", sunset: "Sunset", ocean: "Ocean", aurora: "Aurora" } as Record<ThemeName, string>)[name]}</strong>
+                  <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial", latte: "Latte", clay: "Clay", sage: "Sage", sunset: "Sunset", ocean: "Ocean", aurora: "Aurora", noir: "Noir", blush: "Blush", forest: "Forest", frost: "Frost" } as Record<ThemeName, string>)[name]}</strong>
                 </button>
               ))}
             </div>
@@ -1711,8 +1746,25 @@ export default function App() {
                       aria-label={"Добавить слайд перед " + (index+1)}
                       disabled={slides.length>=30} onClick={()=>addEditorSlide(index)}><Icon name="plus" size={17}/></button>
                   </div>}
-                  <div className={"mini-slide-shell" + (index===active ? " active":"")}
+                  <div className={"mini-slide-shell" + (index===active ? " active":"")+
+                    (dropGap===index ? " drop-before":"")+
+                    (dropGap===index+1 ? " drop-after":"")}
                     draggable={index>0 && index<slides.length-1}
+                    onDragOver={event=>{
+                      if(!draggingSlideRef.current)return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect="move";
+                      const rect=event.currentTarget.getBoundingClientRect();
+                      setDropGap(targetDropGap(index,slides.length,
+                        event.clientX>rect.left+rect.width/2));
+                    }}
+                    onDrop={event=>{
+                      if(!draggingSlideRef.current)return;
+                      event.preventDefault();
+                      const rect=event.currentTarget.getBoundingClientRect();
+                      moveSlideToGap(draggingSlideRef.current,targetDropGap(index,slides.length,
+                        event.clientX>rect.left+rect.width/2));
+                    }}
                     onDragStart={event=>{
                       if (index===0 || index===slides.length-1) {event.preventDefault();return;}
                       draggingSlideRef.current=slide.id;
@@ -1720,7 +1772,9 @@ export default function App() {
                       event.dataTransfer.setData("text/plain",slide.id);
                     }}
                     onDragEnd={()=>{draggingSlideRef.current=null;setDropGap(null);}}>
-                    <button type="button" className="mini-slide" onClick={()=>setActive(index)}
+                    <button type="button" className="mini-slide"
+                      draggable={index>0 && index<slides.length-1}
+                      onClick={()=>setActive(index)}
                       onKeyDown={event=>{
                         if (!event.altKey || slide.role!=="content")return;
                         if (event.key==="ArrowLeft" || event.key==="ArrowRight"){

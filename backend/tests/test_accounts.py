@@ -540,11 +540,7 @@ def test_resend_incomplete_configuration_cannot_advertise_public_auth(client, mo
 
 def test_premium_request_requires_valid_session_csrf_and_server_prices(client, monkeypatch):
     from urllib.parse import urlsplit, parse_qs
-    from app import premium_requests_api as premium_requests
-    notified = []
     monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
-    monkeypatch.setattr(premium_requests, "notify_owner_telegram",
-                        lambda text: notified.append(text) or True)
     payload = {"period":"yearly","currency":"rub"}
 
     assert client.post("/api/v1/premium/requests", json=payload).status_code == 401
@@ -554,25 +550,23 @@ def test_premium_request_requires_valid_session_csrf_and_server_prices(client, m
                          json={**payload, "email":"attacker@evil.test", "amount":1})
     assert forged.status_code == 200
     result = forged.json()
-    assert result["telegram_notified"] is True
+    assert set(result) == {"mailto_url"}
     url = urlsplit(result["mailto_url"])
     assert url.scheme == "mailto"
     assert url.path == "billing@example.test"
     query = parse_qs(url.query)
     assert "alice@example.com" in query["body"][0]
-    assert "9 600 ₽" in query["body"][0]
+    assert "9,600 RUB" in query["body"][0]
+    assert "Yearly (12 months)" in query["body"][0]
+    assert "I'm interested in buying SwipeLab Premium" in query["body"][0]
+    assert "How can I subscribe and pay?" in query["body"][0]
     assert "attacker@evil.test" not in query["body"][0]
-    assert notified and "9 600 ₽" in notified[0]
-    assert "alice@example.com" in notified[0]
-    assert "отправки НЕ подтверждён" in notified[0]
+    assert query["subject"] == ["SwipeLab Premium subscription enquiry"]
     assert client.get("/api/v1/auth/me").json()["plan"] == "free"
 
 
 def test_premium_request_rejects_invalid_plans_and_foreign_origins(client, monkeypatch):
-    from app import premium_requests_api as premium_requests
     monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
-    monkeypatch.setattr(premium_requests, "notify_owner_telegram",
-                        lambda text: (_ for _ in ()).throw(AssertionError("should not alert")))
     assert register(client).status_code == 200
     for payload in [
         {"period":"lifetime","currency":"usd"},
@@ -590,15 +584,13 @@ def test_premium_request_rejects_invalid_plans_and_foreign_origins(client, monke
 
 
 def test_premium_request_is_rate_limited_and_uses_current_account(client, monkeypatch):
-    from app import premium_requests_api as premium_requests
     monkeypatch.setenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "billing@example.test")
-    monkeypatch.setattr(premium_requests, "notify_owner_telegram", lambda text: False)
     assert register(client, "customer@example.com").status_code == 200
     for _ in range(3):
         response = client.post("/api/v1/premium/requests", headers=csrf(client),
                                json={"period":"monthly","currency":"usd"})
         assert response.status_code == 200
-        assert response.json()["telegram_notified"] is False
+        assert set(response.json()) == {"mailto_url"}
         assert "%2410" in response.json()["mailto_url"]
     fourth = client.post("/api/v1/premium/requests", headers=csrf(client),
                          json={"period":"monthly","currency":"usd"})
@@ -608,10 +600,7 @@ def test_premium_request_is_rate_limited_and_uses_current_account(client, monkey
 
 def test_premium_contact_must_be_configured_and_existing_premium_does_not_rebuy(client, monkeypatch):
     from app.database import Account
-    from app import premium_requests_api as premium_requests
     monkeypatch.delenv("CARUSEL_PREMIUM_CONTACT_EMAIL", raising=False)
-    monkeypatch.setattr(premium_requests, "notify_owner_telegram",
-                        lambda text: (_ for _ in ()).throw(AssertionError("no alert expected")))
     assert register(client).status_code == 200
     request = {"period":"yearly","currency":"usd"}
     assert client.post("/api/v1/premium/requests", headers=csrf(client),
@@ -629,34 +618,3 @@ def test_premium_contact_must_be_configured_and_existing_premium_does_not_rebuy(
                        json=request).status_code == 409
 
 
-def test_telegram_notification_uses_server_secrets_and_fails_safely(monkeypatch):
-    import json
-    from app import premium_requests_api as premium_requests
-    bot_token = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij"
-    monkeypatch.setenv("CARUSEL_PREMIUM_TELEGRAM_BOT_TOKEN", bot_token)
-    monkeypatch.setenv("CARUSEL_PREMIUM_TELEGRAM_CHAT_ID", "-1001234567890")
-
-    class FakeResponse:
-        status = 200
-        def __enter__(self):
-            return self
-        def __exit__(self, *args):
-            return False
-        def read(self, length):
-            return b'{"ok":true,"result":{}}'
-
-    def fake_urlopen(request, timeout):
-        assert request.full_url.endswith("/sendMessage")
-        assert bot_token in request.full_url
-        assert timeout == 7
-        payload = json.loads(request.data)
-        assert payload["chat_id"] == "-1001234567890"
-        assert payload["text"] == "a genuine subscription enquiry"
-        assert request.get_header("Content-type") == "application/json"
-        return FakeResponse()
-    monkeypatch.setattr(premium_requests, "urlopen", fake_urlopen)
-    assert premium_requests.notify_owner_telegram("a genuine subscription enquiry") is True
-    monkeypatch.setattr(premium_requests, "urlopen", lambda *a,**k: (_ for _ in ()).throw(OSError("offline")))
-    assert premium_requests.notify_owner_telegram("test") is False
-    monkeypatch.setenv("CARUSEL_PREMIUM_TELEGRAM_BOT_TOKEN", "invalid token")
-    assert premium_requests.notify_owner_telegram("test") is False

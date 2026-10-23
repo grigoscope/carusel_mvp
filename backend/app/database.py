@@ -90,6 +90,13 @@ def get_db() -> Iterator[Session]:
     if not accounts_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Accounts are not available yet")
+    if os.getenv("CARUSEL_ENV") == "production":
+        # Never expose even the raw auth routes if public configuration is partial.
+        # Lazy import avoids a circular dependency in account_security/auth_service.
+        from .account_security import production_auth_ready
+        if not production_auth_ready():
+            raise HTTPException(status_code=503,
+                                detail="Accounts have not been fully configured")
     try:
         factory = sessionmaker(bind=configured_engine(), expire_on_commit=False)
     except RuntimeError:

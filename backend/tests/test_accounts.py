@@ -184,8 +184,11 @@ def test_account_features_hidden_until_explicit_local_enablement(client, monkeyp
         assert client.get("/api/v1/projects").status_code == 503
     finally:
         app.dependency_overrides[get_db] = override
+    # The public rollout flag alone is intentionally insufficient. In production
+    # we also require PostgreSQL, HTTPS origin, SMTP TLS and a rate-limit secret.
+    # The complete positive/negative production matrix is tested separately.
     monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
-    assert client.get("/api/v1/features").json() == {"accounts_enabled": True}
+    assert client.get("/api/v1/features").json() == {"accounts_enabled": False}
     monkeypatch.delenv("CARUSEL_ACCOUNTS_PUBLIC_READY", raising=False)
     monkeypatch.delenv("CARUSEL_ENV", raising=False)
 
@@ -385,3 +388,61 @@ def test_trusted_origins_support_legacy_proxy_and_reject_others(client, monkeypa
         **request_headers, "Origin": "https://untrusted.invalid"
     }, json={"email": "third-party@example.test", "password": PASSWORD})
     assert denied.status_code == 403
+
+
+def test_public_account_flag_fails_closed_until_db_mail_tls_and_origin_ready(client, monkeypatch):
+    """Showing 'Войти' must require a deployable public auth configuration."""
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "postgresql+psycopg://tester:demo@example.invalid/swipelab")
+    monkeypatch.setenv("CARUSEL_AUTH_RATE_SECRET", "a" * 48)
+    monkeypatch.setenv("CARUSEL_SMTP_HOST", "smtp.example.invalid")
+    monkeypatch.setenv("CARUSEL_SMTP_FROM", "no-reply@example.invalid")
+    monkeypatch.setenv("CARUSEL_SMTP_USER", "mailer")
+    monkeypatch.setenv("CARUSEL_SMTP_PASSWORD", "placeholder")
+    monkeypatch.setenv("CARUSEL_SMTP_SECURITY", "ssl")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "http://example.invalid")
+    monkeypatch.setenv("CARUSEL_TRUSTED_ORIGINS", "http://example.invalid")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://example.invalid")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+
+    monkeypatch.setenv("CARUSEL_TRUSTED_ORIGINS", "https://example.invalid")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is True
+
+    monkeypatch.setenv("CARUSEL_SMTP_SECURITY", "none")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    monkeypatch.setenv("CARUSEL_SMTP_SECURITY", "ssl")
+
+    monkeypatch.delenv("CARUSEL_SMTP_PASSWORD")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    monkeypatch.setenv("CARUSEL_SMTP_PASSWORD", "placeholder")
+
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "sqlite:///unsafe.db")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "postgresql+psycopg://tester:demo@example.invalid/swipelab")
+
+    monkeypatch.setenv("CARUSEL_AUTH_RATE_SECRET", "short")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+
+    monkeypatch.setenv("CARUSEL_AUTH_RATE_SECRET", "a" * 48)
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "0")
+    assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+
+
+def test_public_account_endpoints_fail_closed_before_environment_ready(client, monkeypatch):
+    """An accidental public flag cannot bypass the real DB dependency guard."""
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
+    monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")
+    monkeypatch.setenv("CARUSEL_DATABASE_URL", "postgresql+psycopg://fake:fake@example.invalid/test")
+    monkeypatch.delenv("CARUSEL_AUTH_RATE_SECRET", raising=False)
+    original = app.dependency_overrides.pop(get_db)
+    try:
+        assert client.get("/api/v1/auth/me").status_code == 503
+        assert client.get("/api/v1/projects").status_code == 503
+        assert client.get("/api/v1/features").json()["accounts_enabled"] is False
+    finally:
+        app.dependency_overrides[get_db] = original

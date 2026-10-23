@@ -81,9 +81,36 @@ def throttle(db: Session, request: Request, action: str, email: str | None = Non
 
 
 def smtp_ready() -> bool:
-    return all(os.getenv(key) for key in (
+    """Do not expose registration on a misconfigured public host."""
+    if not all(os.getenv(key) for key in (
         "CARUSEL_SMTP_HOST", "CARUSEL_SMTP_FROM", "CARUSEL_APP_PUBLIC_URL"
-    ))
+    )):
+        return False
+    if os.getenv("CARUSEL_ENV") == "production":
+        # Verify public email links and that real credentials/TLS exist.
+        if not os.getenv("CARUSEL_APP_PUBLIC_URL", "").startswith("https://"):
+            return False
+        if os.getenv("CARUSEL_SMTP_SECURITY", "ssl").lower() not in ("ssl", "starttls"):
+            return False
+        if not os.getenv("CARUSEL_SMTP_USER") or not os.getenv("CARUSEL_SMTP_PASSWORD"):
+            return False
+    return True
+
+
+def production_auth_ready() -> bool:
+    """Explicit DB/SMTP/host preparation, evaluated before advertising accounts."""
+    if os.getenv("CARUSEL_ENV") != "production":
+        return True
+    url = os.getenv("CARUSEL_APP_PUBLIC_URL", "").rstrip("/")
+    origins = {origin.strip().rstrip("/") for origin in
+               os.getenv("CARUSEL_TRUSTED_ORIGINS", "").split(",") if origin.strip()}
+    return (
+        smtp_ready()
+        and bool(url)
+        and url in origins
+        and os.getenv("CARUSEL_DATABASE_URL", "").startswith("postgresql+psycopg://")
+        and len(os.getenv("CARUSEL_AUTH_RATE_SECRET", "")) >= 32
+    )
 
 
 def public_url() -> str:

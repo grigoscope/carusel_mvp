@@ -9,6 +9,8 @@ import { shouldShowAiHint, type AiCarouselInput } from "./aiCarousel";
 import { Icon } from "./Icon";
 import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
+import { ProjectSearchDialog } from "./ProjectSearchDialog";
+import { AccountUnavailableDialog } from "./AccountUnavailableDialog";
 import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
@@ -25,7 +27,7 @@ import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
 import { applyComposerPreset, composerPresets, moveIdeaCardToGap, targetDropGap, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
-import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
+import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
@@ -52,7 +54,6 @@ export default function App() {
   const [projectSort, setProjectSort] = useState<ProjectSort>("updated");
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [projectNameInput, setProjectNameInput] = useState("");
-  const visibleProjects = filterAndSortProjects(projects, projectSearch, favoriteOnly, projectSort);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
   const {
@@ -798,27 +799,6 @@ export default function App() {
     }
   }
 
-  async function pasteFromClipboard(): Promise<void> {
-    if (!selected) return;
-    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
-      setNotice("Нажми Ctrl+V (или Cmd+V) на открытом редакторе — изображение вставится на слайд.");
-      return;
-    }
-    try {
-      const items = await navigator.clipboard.read();
-      for (const item of items) {
-        const imageType = item.types.find(type => ["image/png", "image/jpeg", "image/webp"].includes(type));
-        if (!imageType) continue;
-        const blob = await item.getType(imageType);
-        await insertImage(new File([blob], "clipboard-image.png", { type: imageType }), selected.id);
-        return;
-      }
-      setNotice("В буфере нет изображения. Скопируй фотографию или скриншот и повтори.");
-    } catch {
-      setNotice("Доступ к буферу запрещён браузером. Попробуй Ctrl+V в открытом редакторе.");
-    }
-  }
-
   useEffect(() => {
     if (step !== 3 || !projectId || !selected) return;
     function onPaste(event: ClipboardEvent): void {
@@ -1163,6 +1143,16 @@ export default function App() {
       <AiCarouselDialog open={aiDialogOpen} premium={account?.plan === "premium"}
         onClose={() => setAiDialogOpen(false)}
         onPremium={() => setPremiumOpen(true)} onGenerate={generateAiProject}/>
+      <ProjectSearchDialog open={searchOpen} projects={projects}
+        search={projectSearch} favoriteOnly={favoriteOnly} sort={projectSort}
+        onSearch={setProjectSearch} onFavoriteOnly={setFavoriteOnly} onSort={setProjectSort}
+        onToggleFavorite={toggleProjectFavorite}
+        onOpen={project=>{setSearchOpen(false);setProjectSearch("");setFavoriteOnly(false);openProject(project);}}
+        onClose={()=>{setSearchOpen(false);setProjectSearch("");setFavoriteOnly(false);}}/>
+      {!accountsAvailable && <AccountUnavailableDialog open={accountDialogOpen}
+        checked={accountFeatureChecked}
+        onRetry={()=>{setAccountFeatureChecked(false);setAccountFeatureRetry(value=>value+1);}}
+        onClose={()=>setAccountDialogOpen(false)}/>}
       {accountsAvailable && <AccountDialog
         open={accountDialogOpen}
         emailLink={emailLink}
@@ -1218,12 +1208,12 @@ export default function App() {
         </button>
         <div className="header-right">
           <span className="version"><span className="status-dot" /> Проекты на этом устройстве</span>
-          {accountsAvailable && <button type="button" className="account-header-trigger"
+          <button type="button" className="account-header-trigger"
             onClick={() => setAccountDialogOpen(true)}
             aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
             <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : <Icon name="user" size={14}/>}</span>
             <span>{account ? "Мой аккаунт" : "Войти"}</span>
-          </button>}
+          </button>
           {!!projectId && step === 3 && slides.length ? (
             <details className="export-menu" ref={exportMenuRef}>
               <summary className="btn btn-primary export-trigger" aria-label="Варианты экспорта">
@@ -1309,46 +1299,15 @@ export default function App() {
           </div>
           {projects.length ? (<>
             <div className="projects-search">
-              <button type="button" className="projects-search-trigger" aria-expanded={searchOpen}
-                aria-controls="projects-search-panel" onClick={() => {
-                  if (searchOpen) {setProjectSearch("");setFavoriteOnly(false);}
-                  setSearchOpen(!searchOpen);
-                }}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                  <circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>
-                </svg>
-                Поиск проектов <Icon name={searchOpen ? "chevron-up" : "chevron-down"} size={15}/>
+              <button type="button" className="projects-search-trigger"
+                onClick={()=>setSearchOpen(true)} aria-haspopup="dialog"
+                aria-label="Открыть поиск по проектам">
+                <Icon name="search" size={17}/> Поиск проектов
+                <Icon name="arrow-right" size={15}/>
               </button>
-              {searchOpen && <div id="projects-search-panel" className="projects-search-panel">
-                <label htmlFor="project-search">Название проекта</label>
-                <div className="projects-search-controls">
-                  <input id="project-search" type="search" value={projectSearch}
-                    onChange={event => setProjectSearch(event.target.value)}
-                    placeholder="Название карусели…" autoComplete="off" />
-                  {projectSearch && <button type="button" className="projects-search-clear"
-                    onClick={() => setProjectSearch("")}>Сбросить</button>}
-                </div>
-                <div className="projects-controls">
-                  <label className="projects-favorites-filter">
-                    <input type="checkbox" checked={favoriteOnly}
-                      onChange={event => setFavoriteOnly(event.target.checked)}/>
-                    Только избранное
-                  </label>
-                  <label className="projects-sort-label">
-                    Сортировка
-                    <select value={projectSort} onChange={event =>
-                      setProjectSort(event.target.value as ProjectSort)}>
-                      <option value="updated">Недавно изменённые</option>
-                      <option value="created">Недавно созданные</option>
-                      <option value="name">По названию</option>
-                    </select>
-                  </label>
-                </div>
-              </div>}
             </div>
-            {visibleProjects.length ? <div className="project-grid">
-              {visibleProjects.map(project => (
+            <div className="project-grid">
+              {projects.map(project => (
                 <article key={project.id} className="project-card">
                   <div className="project-preview-wrap">
                     <button className="project-open" type="button" onClick={() => openProject(project)}
@@ -1406,22 +1365,11 @@ export default function App() {
                   </div>
                 </article>
               ))}
-              {!projectSearch.trim() && <button type="button" className="project-add-card"
+              <button type="button" className="project-add-card"
                 disabled={projects.length >= 40} onClick={createNewProject}>
                 <Icon name="plus" size={35}/><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
-              </button>}
-            </div> : (
-              <div className="projects-no-matches" role="status">
-                <p>{favoriteOnly
-                  ? "Среди избранного ничего не найдено."
-                  : "Ничего не нашлось по запросу «" + projectSearch.trim() + "»."}</p>
-                <button type="button" className="btn" onClick={() => {
-                  setProjectSearch(""); setFavoriteOnly(false);
-                }}>
-                  Показать все проекты
-                </button>
-              </div>
-            )}
+              </button>
+            </div>
           </>) : (
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>
@@ -1603,11 +1551,6 @@ export default function App() {
                   title="Повторить (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
                   aria-label="Повторить действие"><Icon name="redo" size={17}/></button>
               </div>
-              {selected && <button type="button" className="btn preview-paste-action"
-                disabled={imageBusy || !!exportBusy}
-                onClick={() => void pasteFromClipboard()}>
-                <Icon name="plus" size={16}/> Вставить фото
-              </button>}
               <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
             </div>
           </div>

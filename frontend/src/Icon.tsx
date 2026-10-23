@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import type { SVGProps, ReactNode } from "react";
 
 /** One consistent 24px outline icon family, shared by every SwipeLab surface. */
 export type IconName =
@@ -11,7 +11,7 @@ export type IconName =
 export function Icon({name, size=18, filled=false, ...rest}: SVGProps<SVGSVGElement> & {
   name: IconName; size?: number; filled?: boolean;
 }) {
-  const paths: Record<IconName, React.ReactNode> = {
+  const paths: Record<IconName, ReactNode> = {
     plus:<path d="M12 5v14M5 12h14"/>,
     search:<><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 5 5"/></>,
     download:<><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></>,

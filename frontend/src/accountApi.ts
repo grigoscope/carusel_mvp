@@ -132,3 +132,23 @@ export function storeCloudProject(id: string, draft: object): Promise<RemoteProj
     method: "PUT", headers: { "If-None-Match": "*" }, body: JSON.stringify({ draft })
   }, true);
 }
+
+/** Premium AI carousel generation: cookies/CSRF remain in our API client. */
+export interface AiGeneratedSlide {
+  role: "cover" | "content" | "closing";
+  eyebrow: string;
+  title: string;
+  body: string;
+}
+export interface AiGenerationResult {
+  slides: AiGeneratedSlide[];
+}
+export function generatePremiumCarousel(payload: {
+  prompt: string;
+  slide_count: number;
+  mode: "auto" | "steps" | "case" | "list";
+}): Promise<AiGenerationResult> {
+  return send<AiGenerationResult>("/ai/carousels/generate",{
+    method:"POST",body:JSON.stringify(payload)
+  },true);
+}

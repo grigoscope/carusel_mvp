@@ -150,6 +150,56 @@ def public_url() -> str:
     return url
 
 
+def _resend_http_error_category(error: HTTPError) -> str:
+    """Classify known Resend errors without logging provider-provided text.
+
+    Resend messages may include email addresses or other untrusted content.
+    Read only a bounded response body and return a fixed category string.
+    """
+    stream = getattr(error, "fp", None)
+    if stream is None:
+        return "missing_response_body"
+    try:
+        payload = stream.read(4096)
+        data = json.loads(payload)
+    except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        return "unreadable_response_body"
+    if not isinstance(data, dict):
+        return "unknown_response_format"
+    message = data.get("message", "")
+    if not isinstance(message, str):
+        return "unknown_response_format"
+    normalized = message.casefold()
+    if "testing emails" in normalized and ("only" in normalized or "own email" in normalized):
+        return "test_sender_restriction"
+    if "domain" in normalized and "not verified" in normalized:
+        return "sender_domain_not_verified"
+    if "api key" in normalized and any(
+        word in normalized for word in ("permission", "restricted", "not allowed", "unauthorized")
+    ):
+        return "api_key_permission"
+    if "account" in normalized and any(
+        word in normalized for word in ("suspended", "restricted", "under review", "not approved")
+    ):
+        return "account_restricted"
+    if "sender" in normalized and any(
+        word in normalized for word in ("not allowed", "not authorized", "restricted")
+    ):
+        return "sender_restricted"
+    if "quota" in normalized or "rate limit" in normalized:
+        return "provider_rate_limit"
+
+    # Only allowlisted, fixed names; never log raw provider response fields.
+    name = data.get("name")
+    known_names = {
+        "validation_error", "authorization_error", "restricted_api_key",
+        "authentication_error", "rate_limit_exceeded",
+    }
+    if isinstance(name, str) and name in known_names:
+        return "other_" + name
+    return "unknown_provider_rejection"
+
+
 def _send_resend_email(address: str, subject: str, body: str) -> None:
     """Send actual transactional email over HTTPS, with no token/key in logs."""
     payload = json.dumps({
@@ -175,8 +225,10 @@ def _send_resend_email(address: str, subject: str, body: str) -> None:
                 logger.warning("Resend delivery failed: unexpected_http_status=%d", response.status)
                 raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить")
     except HTTPError as error:
-        # Do not log str(error), headers, the URL, response or the email payload.
-        logger.warning("Resend delivery failed: http_status=%d", error.code)
+        # No raw response, email, token, URLs or headers are ever logged.
+        category = _resend_http_error_category(error)
+        logger.warning("Resend delivery failed: http_status=%d provider_reason=%s",
+                       error.code, category)
         raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить") from None
     except (URLError, OSError, ValueError, TimeoutError) as error:
         # Reasons may contain credentials or sensitive request details. Log only

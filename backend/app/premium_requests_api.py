@@ -1,16 +1,11 @@
-"""Authenticated manual Premium enquiries, not a payment/activation endpoint.
+"""Authenticated manual Premium email enquiry, not a payment endpoint.
 
-Server owns the price list, recipient and customer identity. No client-supplied
-email or amount is trusted. This endpoint opens a draft in the user's email
-client; a Telegram alert means they CLICKED, not that the email was delivered.
+The server owns the recipient, amount and account identity. A mailto link
+opens the visitor's own email client; clicking does not send the message.
 """
-import json
 import os
-import re
 from typing import Literal
-from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import Request as UrlRequest, urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -23,10 +18,10 @@ from .database import get_db
 router = APIRouter(prefix="/api/v1/premium", tags=["premium"])
 
 _PRICES = {
-    "usd": {"monthly": (10, "$10"), "yearly": (96, "$96")},
-    "rub": {"monthly": (1000, "1 000 ₽"), "yearly": (9600, "9 600 ₽")},
+    "usd": {"monthly": "$10", "yearly": "$96"},
+    "rub": {"monthly": "1,000 RUB", "yearly": "9,600 RUB"},
 }
-_PERIODS = {"monthly": "1 месяц", "yearly": "12 месяцев"}
+_PERIODS = {"monthly": "Monthly (1 month)", "yearly": "Yearly (12 months)"}
 _CURRENCIES = {"usd": "USD", "rub": "RUB"}
 
 
@@ -37,7 +32,6 @@ class EnquiryPayload(BaseModel):
 
 class EnquiryResponse(BaseModel):
     mailto_url: str
-    telegram_notified: bool
 
 
 def contact_email() -> str:
@@ -46,34 +40,6 @@ def contact_email() -> str:
         return normalized_email(candidate)
     except ValueError:
         raise HTTPException(status_code=503, detail="Контакт для оформления Premium пока не настроен") from None
-
-
-def notify_owner_telegram(text: str) -> bool:
-    token = os.getenv("CARUSEL_PREMIUM_TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("CARUSEL_PREMIUM_TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
-        return False
-    if not re.fullmatch(r"\d{5,12}:[A-Za-z0-9_-]{20,}", token):
-        return False
-    if not re.fullmatch(r"-?\d{1,20}", chat_id):
-        return False
-    payload = json.dumps({"chat_id": chat_id, "text": text,
-                          "disable_web_page_preview": True}, ensure_ascii=False).encode()
-    request = UrlRequest(
-        "https://api.telegram.org/bot" + token + "/sendMessage",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=7) as response:
-            if response.status != 200:
-                return False
-            data = json.loads(response.read(4096))
-            return data.get("ok") is True
-    except (HTTPError, URLError, OSError, ValueError, TimeoutError):
-        # No leaked Telegram token or personally identifying provider errors.
-        return False
 
 
 @router.post("/requests", response_model=EnquiryResponse)
@@ -87,29 +53,17 @@ def request_subscription(
     recipient = contact_email()
     throttle(db, request, "premium_request", account.email)
 
-    amount, label = _PRICES[payload.currency][payload.period]
-    subject = "SwipeLab Premium — запрос на оформление"
+    subject = "SwipeLab Premium subscription enquiry"
     body = (
-        "Здравствуйте! Хочу оформить подписку SwipeLab Premium.\n\n"
-        "Email моего аккаунта SwipeLab: " + account.email + "\n"
-        "Тариф: " + _PERIODS[payload.period] + "\n"
-        "Валюта: " + _CURRENCIES[payload.currency] + "\n"
-        "Стоимость: " + label + "\n\n"
-        "Пожалуйста, пришлите инструкцию по оплате на почту моего аккаунта.\n"
+        "Hi! I'm interested in buying SwipeLab Premium. "
+        "How can I subscribe and pay?\n\n"
+        "My SwipeLab account email: " + account.email + "\n"
+        "Plan: " + _PERIODS[payload.period] + "\n"
+        "Currency: " + _CURRENCIES[payload.currency] + "\n"
+        "Price: " + _PRICES[payload.currency][payload.period] + "\n\n"
+        "Please send me payment instructions by email.\n"
     )
     mailto_url = "mailto:" + quote(recipient, safe="@._+-") + "?" + urlencode(
         {"subject": subject, "body": body}, quote_via=quote
     )
-    notification = (
-        "🔔 Запрос на SwipeLab Premium\n"
-        "Аккаунт: " + account.email + "\n"
-        "Период: " + _PERIODS[payload.period] + "\n"
-        "Валюта: " + _CURRENCIES[payload.currency] + "\n"
-        "Стоимость: " + label + "\n"
-        "Пользователь открыл подготовку письма; факт отправки НЕ подтверждён.\n"
-        "Оплата и Premium автоматически не активируются."
-    )
-    return EnquiryResponse(
-        mailto_url=mailto_url,
-        telegram_notified=notify_owner_telegram(notification),
-    )
+    return EnquiryResponse(mailto_url=mailto_url)

@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app import ai_api, ai_service
+from app import ai_api, ai_service, account_security
 from app.database import Account, Base, get_db
 from app.main import app
 
@@ -18,12 +18,21 @@ BODY = {
     "mode": "steps",
 }
 
+MAILBOX = []
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("CARUSEL_ACCOUNTS_ENABLED", "1")
     monkeypatch.setenv("CARUSEL_AI_ENABLED", "1")
     monkeypatch.setenv("CARUSEL_OPENAI_API_KEY", "fake-test-key")
     monkeypatch.delenv("CARUSEL_ENV", raising=False)
+    monkeypatch.delenv("CARUSEL_TRUSTED_ORIGINS", raising=False)
+    monkeypatch.setenv("CARUSEL_SMTP_HOST", "localhost")
+    monkeypatch.setenv("CARUSEL_SMTP_FROM", "hello@example.test")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "http://localhost:5173")
+    MAILBOX.clear()
+    monkeypatch.setattr(account_security, "send_account_email",
+                        lambda address, purpose, token: MAILBOX.append(token))
     ai_api._last_attempt.clear()
     engine = create_engine("sqlite+pysqlite:///:memory:",
                            connect_args={"check_same_thread": False},
@@ -47,8 +56,11 @@ def register(client):
     response=client.post("/api/v1/auth/register",json={
         "email":"ai-test@example.com","password":"long-and-safe-password-2026"
     })
-    assert response.status_code==201, response.text
-    return response.json()["id"]
+    assert response.status_code==202, response.text
+    assert client.get("/api/v1/auth/me").status_code == 401
+    verified = client.post("/api/v1/auth/verify-email", json={"token": MAILBOX[-1]})
+    assert verified.status_code == 200, verified.text
+    return verified.json()["id"]
 
 def csrf(client):
     return {"X-CSRF-Token":client.cookies.get("swipelab_csrf","")}

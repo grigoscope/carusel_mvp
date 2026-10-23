@@ -149,3 +149,24 @@ export function reconcileComposedSlides(
     } : slide;
   });
 }
+
+/** Drop a content card into a gap before index 1..last index.
+ * Immutable and stable-ID, keeping cover and closing as endpoints.
+ */
+export function moveIdeaCardToGap(slides: Slide[], id: string, beforeIndex: number): Slide[] {
+  const source = slides.findIndex(slide=>slide.id===id);
+  if (source<=0 || source>=slides.length-1 || slides[source].role!=="content" ||
+      !Number.isInteger(beforeIndex) || beforeIndex<1 || beforeIndex>=slides.length) return slides;
+  const destination=beforeIndex>source?beforeIndex-1:beforeIndex;
+  if (destination===source) return slides;
+  const next=[...slides];
+  const [picked]=next.splice(source,1);
+  next.splice(destination,0,picked);
+  return next.map((slide,index)=>({...slide,order:index+1}));
+}
+
+/** Interpret a drop on a slide surface, not only on a tiny insertion gutter. */
+export function targetDropGap(index:number,total:number,after:boolean):number {
+  if (total<2)return 0;
+  return Math.min(total-1,Math.max(1,index+(after?1:0)));
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "./Icon";
 import { validAiInput, type AiCarouselInput, type AiCarouselMode } from "./aiCarousel";
 
@@ -78,7 +78,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
     }
   }
 
-  async function submit(event: React.FormEvent){
+  async function submit(event: FormEvent){
     event.preventDefault();
     const input={prompt:prompt.trim(),slideCount:count,mode};
     if(!validAiInput(input)){
@@ -121,6 +121,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
             {recording?"Стоп":"Диктовать"}
           </button>
         </div>
+        <p className="ai-speech-disclaimer">Диктовка зависит от браузера: он может отправлять аудио своему сервису распознавания. Можно использовать текст вместо микрофона.</p>
         <div className="ai-dialog-options">
           <label>Количество слайдов: <strong>{count}</strong>
             <input aria-label="Количество слайдов" type="range" min={3} max={12} value={count}

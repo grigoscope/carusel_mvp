@@ -30,8 +30,8 @@ function mockCanvas() {
   return { canvas: { width: 0, height: 0, getContext() { return ctx; } }, result };
 }
 
-test("ten themes exist and all have valid color tokens", () => {
-  assert.equal(Object.keys(themes).length, 10);
+test("fourteen themes exist and all have valid color tokens", () => {
+  assert.equal(Object.keys(themes).length, 14);
   for (const palette of Object.values(themes)) {
     for (const key of ["background", "foreground", "muted", "accent"]) {
       assert.match(palette[key], /^#[0-9a-f]{6}$/i);
@@ -40,7 +40,7 @@ test("ten themes exist and all have valid color tokens", () => {
 });
 
 test("gradient themes actually render Canvas gradients", () => {
-  for (const name of ["sunset", "ocean", "aurora"]) {
+  for (const name of ["sunset", "ocean", "aurora", "blush", "forest", "frost"]) {
     const { canvas, result } = mockCanvas();
     drawSlide(canvas, slide, "instagram_portrait", name, 0, 3, "@demo");
     assert.equal(result.gradients.length, 1, name);
@@ -52,7 +52,7 @@ test("gradient themes actually render Canvas gradients", () => {
 });
 
 test("framed themes draw a decorative boundary", () => {
-  for (const name of ["clay", "sage"]) {
+  for (const name of ["clay", "sage", "noir", "frost"]) {
     const { canvas, result } = mockCanvas();
     drawSlide(canvas, slide, "instagram_square", name, 0, 3, "@demo");
     assert.equal(result.frames, 1, name);

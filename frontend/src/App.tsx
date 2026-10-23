@@ -1531,6 +1531,8 @@ export default function App() {
                               event.dataTransfer.setData("text/plain",slide.id);
                             }:undefined}
                             onDragEnd={clearIdeaDrag}
+                            onKeyReorder={slide.role==="content" ? direction=>
+                              reorderIdeaSlideToGap(slide.id,index+(direction===-1?-1:2)):undefined}
                             onDelete={slide.role==="content"?()=>deleteIdeaSlide(slide.id):undefined}/>
                         </div>
                       </div>

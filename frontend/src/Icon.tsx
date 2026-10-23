@@ -6,7 +6,7 @@ export type IconName =
   | "chevron-down" | "chevron-up" | "chevron-left" | "chevron-right"
   | "arrow-left" | "arrow-right" | "close" | "mic" | "mic-off"
   | "sparkles" | "undo" | "redo" | "pencil" | "crown" | "image"
-  | "file" | "files" | "file-text" | "check" | "play" | "stop" | "info";
+  | "file" | "files" | "file-text" | "check" | "play" | "stop" | "info" | "user";
 
 export function Icon({name, size=18, filled=false, ...rest}: SVGProps<SVGSVGElement> & {
   name: IconName; size?: number; filled?: boolean;
@@ -40,7 +40,8 @@ export function Icon({name, size=18, filled=false, ...rest}: SVGProps<SVGSVGElem
     check:<path d="m4 12 5 5L20 6"/>,
     play:<path d="m8 5 11 7-11 7V5Z"/>,
     stop:<rect x="6" y="6" width="12" height="12" rx="2"/>,
-    info:<><circle cx="12" cy="12" r="10"/><path d="M12 11v6m0-10v1"/></>
+    info:<><circle cx="12" cy="12" r="10"/><path d="M12 11v6m0-10v1"/></>,
+    user:<><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></>
   };
   return <svg viewBox="0 0 24 24" width={size} height={size} fill={filled ? "currentColor" : "none"}
     stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"

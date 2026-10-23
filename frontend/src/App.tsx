@@ -29,6 +29,7 @@ import { IdeaSlideCard } from "./IdeaSlideCard";
 import { applyComposerPreset, composerPresets, moveIdeaCardToGap, targetDropGap, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
+import { shouldKeepNewProject, type PendingProjectAction } from "./projectLifecycle";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2 | 3;
@@ -85,6 +86,8 @@ export default function App() {
   const [accountFeatureChecked, setAccountFeatureChecked] = useState(false);
   const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
+  const [pendingProjectAction, setPendingProjectAction] = useState<PendingProjectAction | null>(null);
+  const pendingNewProjectRef = useRef<LocalProject | null>(null);
   const [emailVerificationError, setEmailVerificationError] = useState("");
   const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
   // Prevent replaying one-time verification during React StrictMode effect replays.
@@ -226,9 +229,24 @@ export default function App() {
     })();
   }, [accountsAvailable, emailLink]);
 
-  // Every project maintains its own draft, including per-slide images and theme.
+  // A pristine newly opened editor is not a saved project. It becomes a
+  // real local project only after the first meaningful change, so returning
+  // immediately to the dashboard never leaves an unwanted blank tile.
   useEffect(() => {
     if (!projectId) return;
+    const pending = pendingNewProjectRef.current;
+    if (pending?.id === projectId) {
+      if (!shouldKeepNewProject(draft, pending.draft)) return;
+      pendingNewProjectRef.current = null;
+      const updated = {...pending, draft, updatedAt:Date.now()};
+      const next = [updated,...currentProjectsRef.current];
+      // Persist the FIRST change immediately to avoid losing it if the page
+      // closes before the batched 350 ms autosave fires.
+      if(!persistProjects(next))setStorageWarning(true);
+      setProjects(previous => previous.some(p=>p.id===updated.id)
+        ? previous : [updated,...previous]);
+      return;
+    }
     setProjects(previous => previous.map(project => project.id === projectId
       ? { ...project, draft, updatedAt: Date.now() }
       : project));
@@ -321,6 +339,37 @@ export default function App() {
   async function signOutOfAccount(): Promise<void> {
     await logoutAccount();
     setAccount(null);
+    pendingNewProjectRef.current=null;
+    backToDashboard();
+  }
+
+  // Replay exactly the requested action after a successful login or email
+  // verification. Closing the auth dialog cancels the pending action.
+  useEffect(()=>{
+    if(!account || !pendingProjectAction)return;
+    const action=pendingProjectAction;
+    setPendingProjectAction(null);
+    setAccountDialogOpen(false);
+    if(action.kind==="new") {
+      startNewProject();
+      return;
+    }
+    const target=currentProjectsRef.current.find(project=>project.id===action.id);
+    if(!target)return;
+    if(action.kind==="open")openProject(target);
+    if(action.kind==="duplicate")duplicateProject(target);
+  },[account,pendingProjectAction]);
+
+  function requireProjectAccount(action:PendingProjectAction):boolean {
+    if(account)return true;
+    setPendingProjectAction(action);
+    setAccountDialogOpen(true);
+    return false;
+  }
+
+  function closeAccountDialog():void {
+    setAccountDialogOpen(false);
+    setPendingProjectAction(null);
   }
 
   useEffect(() => {
@@ -377,13 +426,19 @@ export default function App() {
   }
 
   function createNewProject(): void {
+    if(!requireProjectAccount({kind:"new"}))return;
+    startNewProject();
+  }
+
+  function startNewProject():void {
     if (projects.length >= 40) {
       setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
       return;
     }
     try {
       const project = createProject();
-      setProjects(previous => [project, ...previous]);
+      pendingNewProjectRef.current = project;
+      // Deliberately don't put this blank draft into projects/localStorage.
       setProjectId(project.id);
       resetDraft(project.draft);
       setActive(0);
@@ -408,6 +463,7 @@ export default function App() {
   }
 
   async function importProjectBackupFile(file: File): Promise<void> {
+    if(!account){setAccountDialogOpen(true);return;}
     if (backupImportBusy) return;
     setBackupImportBusy(true);
     const snapshot = currentProjectsRef.current;
@@ -465,6 +521,7 @@ export default function App() {
   }
 
   function duplicateProject(project: LocalProject): void {
+    if(!requireProjectAccount({kind:"duplicate",id:project.id}))return;
     if (projects.length >= 40) {
       setError("Лимит локальных проектов — 40. Удали ненужные перед копированием.");
       return;
@@ -489,6 +546,8 @@ export default function App() {
   }
 
   function openProject(project: LocalProject): void {
+    if(!requireProjectAccount({kind:"open",id:project.id}))return;
+    pendingNewProjectRef.current=null;
     resetDraft(project.draft);
     setProjectId(project.id);
     setActive(0);
@@ -517,6 +576,7 @@ export default function App() {
   }
 
   function backToDashboard(): void {
+    pendingNewProjectRef.current=null;
     setProjectId(null);
     resetDraft(emptyDraft());
     setStep(0);
@@ -1152,11 +1212,11 @@ export default function App() {
       {!accountsAvailable && <AccountUnavailableDialog open={accountDialogOpen}
         checked={accountFeatureChecked}
         onRetry={()=>{setAccountFeatureChecked(false);setAccountFeatureRetry(value=>value+1);}}
-        onClose={()=>setAccountDialogOpen(false)}/>}
+        onClose={closeAccountDialog}/>}
       {accountsAvailable && <AccountDialog
         open={accountDialogOpen}
         emailLink={emailLink}
-        onClose={() => setAccountDialogOpen(false)}
+        onClose={closeAccountDialog}
         account={account}
         emailVerificationBusy={emailVerificationBusy}
         emailVerificationError={emailVerificationError}
@@ -1164,7 +1224,7 @@ export default function App() {
           setAccount(signedIn);
           setEmailLink(null);
         }}
-        onSessionInvalidated={() => setAccount(null)}
+        onSessionInvalidated={() => {setAccount(null);pendingNewProjectRef.current=null;backToDashboard();}}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
         onImport={() => importFromAccount()}
@@ -1284,7 +1344,7 @@ export default function App() {
                 <Icon name="upload" size={15}/> Экспорт проектов
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
-                onClick={() => backupInputRef.current?.click()}
+                onClick={() => {if(account)backupInputRef.current?.click();else setAccountDialogOpen(true);}}
                 title="Импортировать проекты из JSON-файла в этот браузер">
                 <Icon name="download" size={15}/> {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
               </button>

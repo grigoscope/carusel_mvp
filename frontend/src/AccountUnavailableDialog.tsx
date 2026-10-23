@@ -33,7 +33,7 @@ export function AccountUnavailableDialog({open,checked,onRetry,onClose}:Props) {
       </p>
       <div className="account-unavailable-actions">
         <button type="button" className="btn btn-primary" onClick={onRetry}>
-          <Icon name="refresh-cw" size={16}/>
+          <Icon name="redo" size={16}/>
           Повторить проверку
         </button>
         <button type="button" className="btn" onClick={onClose}>Продолжить без входа</button>

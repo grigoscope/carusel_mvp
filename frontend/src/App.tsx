@@ -4,13 +4,15 @@ import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
+import { AiCarouselDialog } from "./AiCarouselDialog";
+import { shouldShowAiHint, type AiCarouselInput } from "./aiCarousel";
 import { Icon } from "./Icon";
 import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
 import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
-  listCloudProjects, getCloudProject, storeCloudProject,
+  listCloudProjects, getCloudProject, storeCloudProject, generatePremiumCarousel,
   type Account
 } from "./accountApi";
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
@@ -74,6 +76,8 @@ export default function App() {
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
+  const [aiDialogOpen, setAiDialogOpen] = useState(false);
+  const [aiHintOpen, setAiHintOpen] = useState(() => shouldShowAiHint(Math.random()));
   const [accountsAvailable, setAccountsAvailable] = useState(false);
   const [accountFeatureChecked, setAccountFeatureChecked] = useState(false);
   const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
@@ -314,6 +318,52 @@ export default function App() {
   async function signOutOfAccount(): Promise<void> {
     await logoutAccount();
     setAccount(null);
+  }
+
+  useEffect(() => {
+    if (!aiHintOpen) return;
+    const timer=window.setTimeout(()=>setAiHintOpen(false),8000);
+    return ()=>window.clearTimeout(timer);
+  },[aiHintOpen]);
+
+  async function generateAiProject(input: AiCarouselInput): Promise<void> {
+    if (!account || account.plan !== "premium") {
+      throw new Error("Генерация доступна только с активным Premium.");
+    }
+    const snapshot=currentProjectsRef.current;
+    if (snapshot.length >= 40)throw new Error("Лимит — 40 проектов. Удали ненужный проект.");
+    const response=await generatePremiumCarousel({
+      prompt:input.prompt,slide_count:input.slideCount,mode:input.mode
+    });
+    if(snapshot!==currentProjectsRef.current){
+      throw new Error("Проекты изменились за время генерации. Повтори попытку.");
+    }
+    if(response.slides.length!==input.slideCount ||
+      !response.slides.every((slide,index)=>
+        typeof slide.title==="string" && slide.title.trim().length>=3 &&
+        typeof slide.body==="string" &&
+        slide.role===(index===0?"cover":index===response.slides.length-1?"closing":"content"))){
+      throw new Error("ИИ вернул неполные карточки. Попробуй ещё раз.");
+    }
+    const project=createProject();
+    const slides=response.slides.map((slide,index)=>({
+      id:createLocalId(),order:index+1,role:slide.role,
+      eyebrow:slide.eyebrow,title:slide.title,body:slide.body
+    }));
+    const nextDraft:Draft={...project.draft,topic:slides[0].title,
+      ideaSlides:slides,slides,compositionMode:"cards"};
+    const updated={...project,draft:nextDraft};
+    const next=[updated,...snapshot];
+    if(!persistProjects(next))throw new Error("Недостаточно места в браузере. Ничего не сохранено.");
+    setProjects(next);
+    resetDraft(nextDraft);
+    setProjectId(updated.id);
+    setStep(1);
+    setActive(0);
+    setAiDialogOpen(false);
+    setAiHintOpen(false);
+    setError("");
+    setNotice("Карусель создана. Проверь тексты, затем выбери оформление.");
   }
 
   function createNewProject(): void {
@@ -1095,6 +1145,9 @@ export default function App() {
   return (
     <div className="app">
       <PremiumDialog open={premiumOpen} onClose={() => setPremiumOpen(false)} />
+      <AiCarouselDialog open={aiDialogOpen} premium={account?.plan === "premium"}
+        onClose={() => setAiDialogOpen(false)}
+        onPremium={() => setPremiumOpen(true)} onGenerate={generateAiProject}/>
       {accountsAvailable && <AccountDialog
         open={accountDialogOpen}
         emailLink={emailLink}
@@ -1194,9 +1247,26 @@ export default function App() {
           <div className="projects-intro transition-enter">
             <h1>Идеи становятся <em>историями.</em></h1>
             <p>Каждая карусель — отдельный проект. Начни с идеи, выбери оформление и опубликуй.</p>
-            <button type="button" className="btn btn-primary projects-create" onClick={createNewProject}>
-              <Icon name="plus" size={18}/> Новый проект
-            </button>
+            <div className="projects-hero-actions">
+              <button type="button" className="btn btn-primary projects-create" onClick={createNewProject}>
+                <Icon name="plus" size={18}/> Новый проект
+              </button>
+              <div className="ai-entry-wrap">
+                <button type="button" className="ai-entry-button" onClick={() => {
+                  setAiHintOpen(false);setAiDialogOpen(true);
+                }} aria-label="Создать карусель с ИИ — Premium" title="Создать карусель с ИИ">
+                  <Icon name="mic" size={21}/>
+                  <span className="ai-entry-premium"><Icon name="sparkles" size={11}/> PRO</span>
+                </button>
+                {aiHintOpen && <div className="ai-entry-hint" role="status">
+                  <Icon name="sparkles" size={16}/>
+                  <span>Используйте ИИ для генерации карточки</span>
+                  <button type="button" aria-label="Закрыть подсказку" onClick={() => setAiHintOpen(false)}>
+                    <Icon name="close" size={13}/>
+                  </button>
+                </div>}
+              </div>
+            </div>
           </div>
           <div className="projects-section-title">
             <h2>Мои проекты</h2>

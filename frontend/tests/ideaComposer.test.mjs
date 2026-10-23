@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { newIdeaSlides, insertIdeaCard, removeIdeaCard, composeSlides,
   validateIdeaSlides, legacyOutlineToCards, reconcileComposedSlides,
-  applyComposerPreset, composerPresets, moveIdeaCard } from "../.tmp-tests/ideaComposer.js";
+  applyComposerPreset, composerPresets, moveIdeaCard, moveIdeaCardToGap, targetDropGap } from "../.tmp-tests/ideaComposer.js";
 
 let next=0;const id=()=>String(++next);
 test("new projects start with editable cover and final card on one screen",()=>{
@@ -175,4 +175,30 @@ test("reordering planned cards does not detach art from corresponding IDs", () =
   assert.equal(rebuilt[2].id,plan[1].id);
   assert.equal(rebuilt[2].image,rendered[1].image);
   assert.equal(rebuilt[2].imageX,.3);
+});
+
+test("dragging a content slide to a gap preserves its ID, text, and fixed endpoints",()=>{
+  const [cover,closing]=newIdeaSlides(id);
+  const a={id:id(),order:2,role:"content",eyebrow:"",title:"A",body:"content A"};
+  const b={id:id(),order:3,role:"content",eyebrow:"",title:"B",body:"content B"};
+  const c={id:id(),order:4,role:"content",eyebrow:"",title:"C",body:"content C"};
+  const plan=[cover,a,b,c,closing];
+  const moved=moveIdeaCardToGap(plan,a.id,4);
+  assert.deepEqual(moved.map(x=>x.id),[cover.id,b.id,c.id,a.id,closing.id]);
+  assert.equal(moved[3].body,"content A");
+  assert.deepEqual(moved.map(x=>x.order),[1,2,3,4,5]);
+  assert.deepEqual(plan.map(x=>x.id),[cover.id,a.id,b.id,c.id,closing.id]);
+  assert.equal(moveIdeaCardToGap(plan,cover.id,3),plan);
+  assert.equal(moveIdeaCardToGap(plan,closing.id,2),plan);
+  assert.equal(moveIdeaCardToGap(plan,a.id,0),plan);
+  assert.equal(moveIdeaCardToGap(plan,a.id,5),plan);
+  assert.equal(moveIdeaCardToGap(plan,a.id,2),plan);
+});
+test("dropping on card halves maps to a legal gap, including cover and finale",()=>{
+  assert.equal(targetDropGap(0,5,false),1);
+  assert.equal(targetDropGap(0,5,true),1);
+  assert.equal(targetDropGap(2,5,false),2);
+  assert.equal(targetDropGap(2,5,true),3);
+  assert.equal(targetDropGap(4,5,false),4);
+  assert.equal(targetDropGap(4,5,true),4);
 });

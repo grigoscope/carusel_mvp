@@ -14,12 +14,13 @@ import {
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
+import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { newContentSlide, applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
+import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
@@ -78,6 +79,8 @@ export default function App() {
   currentProjectIdRef.current = projectId;
   const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
+  const draggingSlideRef = useRef<string | null>(null);
+  const [dropGap, setDropGap] = useState<number | null>(null);
   const [exportBusy, setExportBusy] = useState<"zip" | "pdf" | null>(null);
   const [exportProgress, setExportProgress] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
@@ -507,13 +510,9 @@ export default function App() {
     setNotice("Структура добавлена. Теперь заполни заголовки слайдов.");
   }
 
-  function addEditorSlide(): void {
-    if (!selected || slides.length >= 30) return;
-    const middle = newContentSlide(createLocalId);
-    const insertAt = Math.min(active+1,slides.length-1);
-    const next = [...slides];
-    next.splice(insertAt,0,middle);
-    mutateSlides(next,insertAt);
+  function addEditorSlide(beforeIndex: number): void {
+    const next = insertEditorSlideAt(slides,beforeIndex,createLocalId);
+    if (next!==slides) mutateSlides(next,beforeIndex);
   }
 
   function goToDesign(): void {
@@ -1021,24 +1020,23 @@ export default function App() {
     if (active >= slides.length && slides.length > 0) setActive(slides.length-1);
   }, [active,slides.length]);
 
-  function move(direction: -1 | 1): void {
-    const target = active + direction;
-    if (target < 0 || target >= slides.length) return;
-    const next = [...slides];
-    [next[active], next[target]] = [next[target], next[active]];
-    mutateSlides(next, target);
+  function moveSlideToGap(id: string, gap: number): void {
+    const next = moveEditorSlideToGap(slides,id,gap);
+    if (next !== slides) mutateSlides(next,next.findIndex(slide=>slide.id===id));
+    setDropGap(null);
+    draggingSlideRef.current=null;
   }
 
-  function duplicate(): void {
-    if (!selected || slides.length >= 30) return;
-    const next = [...slides];
-    next.splice(active + 1, 0, { ...selected, id: createLocalId() });
-    mutateSlides(next, active + 1);
+  function duplicateEditorSlide(id: string): void {
+    const index=slides.findIndex(slide=>slide.id===id);
+    const next=duplicateEditorSlideAt(slides,id,createLocalId);
+    if (next!==slides) mutateSlides(next,Math.min(index+1,slides.length-1));
   }
 
-  function remove(): void {
-    if (slides.length <= 1) return;
-    mutateSlides(slides.filter((_, i) => i !== active), active === 0 ? 0 : active - 1);
+  function removeEditorSlide(id: string): void {
+    const index=slides.findIndex(slide=>slide.id===id);
+    const next=deleteEditorSlideAt(slides,id);
+    if (next!==slides) mutateSlides(next,Math.max(0,Math.min(index,next.length-2)));
   }
 
   function runGeneration(): void {
@@ -1627,28 +1625,63 @@ export default function App() {
             )}
           </div>
           {!!slides.length && (
-            <div className="filmstrip">
-              {slides.map((slide, index) => (
-                <button key={slide.id} className={`mini-slide ${index === active ? "active" : ""}`}
-                  onClick={() => setActive(index)}>
-                  <span>{String(index + 1).padStart(2, "0")}</span>
-                  <strong>{slide.title || "Без названия"}</strong>
-                </button>
+            <div className="filmstrip" aria-label="Порядок слайдов">
+              {slides.map((slide,index)=>(
+                <div key={slide.id} className="filmstrip-item">
+                  {index>0 && <div className={"filmstrip-gap" + (dropGap===index ? " drop-ready":"")}
+                    onDragOver={event=>{
+                      if (!draggingSlideRef.current) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect="move";
+                      setDropGap(index);
+                    }}
+                    onDragLeave={()=>setDropGap(current=>current===index?null:current)}
+                    onDrop={event=>{
+                      event.preventDefault();
+                      const id=draggingSlideRef.current || event.dataTransfer.getData("text/plain");
+                      if (id) moveSlideToGap(id,index);
+                    }}>
+                    <button type="button" className="filmstrip-add" title="Добавить слайд здесь"
+                      aria-label={"Добавить слайд перед " + (index+1)}
+                      disabled={slides.length>=30} onClick={()=>addEditorSlide(index)}>＋</button>
+                  </div>}
+                  <div className={"mini-slide-shell" + (index===active ? " active":"")}
+                    draggable={index>0 && index<slides.length-1}
+                    onDragStart={event=>{
+                      if (index===0 || index===slides.length-1) {event.preventDefault();return;}
+                      draggingSlideRef.current=slide.id;
+                      event.dataTransfer.effectAllowed="move";
+                      event.dataTransfer.setData("text/plain",slide.id);
+                    }}
+                    onDragEnd={()=>{draggingSlideRef.current=null;setDropGap(null);}}>
+                    <button type="button" className="mini-slide" onClick={()=>setActive(index)}
+                      onKeyDown={event=>{
+                        if (!event.altKey || slide.role!=="content")return;
+                        if (event.key==="ArrowLeft" || event.key==="ArrowRight"){
+                          event.preventDefault();
+                          moveSlideToGap(slide.id,event.key==="ArrowLeft"?index-1:index+2);
+                        }
+                      }}
+                      aria-current={index===active?"true":undefined}
+                      title={slide.role==="content"?"Перетащи для смены порядка; Alt+←/→ для клавиатуры":undefined}>
+                      <span>{String(index+1).padStart(2,"0")}</span>
+                      <strong>{slide.title || "Без названия"}</strong>
+                    </button>
+                    <div className="mini-slide-actions">
+                      <button type="button" disabled={slides.length>=30}
+                        onClick={()=>duplicateEditorSlide(slide.id)} title="Дублировать слайд"
+                        aria-label={"Дублировать слайд "+(index+1)}>
+                        <ProjectGlyph kind="duplicate"/>
+                      </button>
+                      {index>0 && index<slides.length-1 &&
+                        <button type="button" onClick={()=>removeEditorSlide(slide.id)}
+                          title="Удалить слайд" aria-label={"Удалить слайд "+(index+1)}>
+                          <ProjectGlyph kind="trash"/>
+                        </button>}
+                    </div>
+                  </div>
+                </div>
               ))}
-            </div>
-          )}
-          {!!slides.length && (
-            <div className="slide-actions-bar" aria-label="Управление слайдами">
-              <button type="button" className="btn btn-primary" onClick={addEditorSlide}
-                disabled={slides.length >= 30}>＋ Добавить слайд</button>
-              <button type="button" className="btn" onClick={() => move(-1)}
-                disabled={active === 0}>← Сдвинуть</button>
-              <button type="button" className="btn" onClick={() => move(1)}
-                disabled={active === slides.length-1}>Сдвинуть →</button>
-              <button type="button" className="btn" onClick={duplicate}
-                disabled={slides.length >= 30}>Дублировать</button>
-              <button type="button" className="btn btn-danger" onClick={remove}
-                disabled={slides.length <= 1}>Удалить слайд</button>
             </div>
           )}
           {(exportBusy || exportProgress) && (

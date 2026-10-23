@@ -577,6 +577,82 @@ def test_resend_unexpected_http_status_logs_only_number(monkeypatch, caplog):
     assert "private-token" not in caplog.text
 
 
+@pytest.mark.parametrize("provider_message,expected_reason", [
+    ("You can only send testing emails to your own email address", "test_sender_restriction"),
+    ("The swipelab.site domain is not verified", "sender_domain_not_verified"),
+    ("This API key is restricted and cannot send", "api_key_permission"),
+    ("Your account is under review", "account_restricted"),
+    ("The sender is not authorized", "sender_restricted"),
+    ("You reached a quota limit", "provider_rate_limit"),
+])
+def test_resend_http_error_categories_are_fixed(provider_message, expected_reason):
+    import io
+    import json
+    from urllib.error import HTTPError
+
+    message = provider_message + " private-user@example.test private-token"
+    response = io.BytesIO(json.dumps({
+        "name": "validation_error", "message": message,
+    }).encode("utf-8"))
+    error = HTTPError("https://api.resend.com/emails", 403, "Forbidden", {}, response)
+    assert security._resend_http_error_category(error) == expected_reason
+
+
+def test_resend_403_logs_category_not_provider_message(monkeypatch, caplog):
+    import io
+    import json
+    from urllib.error import HTTPError
+    from fastapi import HTTPException
+
+    fake_key = "re_private-credential-12345"
+    fake_token = "private-verification-token"
+    private_email = "private-user@example.test"
+    monkeypatch.setenv("CARUSEL_ENV", "production")
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", fake_key)
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://swipelab-staging.onrender.com")
+
+    def reject(*args, **kwargs):
+        body = json.dumps({
+            "name": "validation_error",
+            "message": "The swipelab.site domain is not verified for " + private_email
+                       + " " + fake_key + " " + fake_token,
+        }).encode("utf-8")
+        raise HTTPError("https://api.resend.com/emails", 403, "Forbidden", {},
+                        io.BytesIO(body))
+
+    monkeypatch.setattr(security, "urlopen", reject)
+    with pytest.raises(HTTPException) as failed:
+        real_send_account_email(private_email, "verify", fake_token)
+    assert failed.value.status_code == 503
+    assert failed.value.detail == "Письмо пока не удалось отправить"
+    assert "http_status=403 provider_reason=sender_domain_not_verified" in caplog.text
+    for secret in (fake_key, fake_token, private_email, "The swipelab.site domain"):
+        assert secret not in caplog.text
+
+
+def test_resend_malformed_provider_error_never_logs_body(monkeypatch, caplog):
+    import io
+    from urllib.error import HTTPError
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("CARUSEL_EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("CARUSEL_RESEND_API_KEY", "re_private-credential-12345")
+    monkeypatch.setenv("CARUSEL_EMAIL_FROM", "SwipeLab <verify@example.test>")
+    monkeypatch.setenv("CARUSEL_APP_PUBLIC_URL", "https://swipelab-staging.onrender.com")
+
+    def reject(*args, **kwargs):
+        raise HTTPError("https://api.resend.com/emails", 403, "Forbidden", {},
+                        io.BytesIO(b"private-user@example.test not-json"))
+    monkeypatch.setattr(security, "urlopen", reject)
+    with pytest.raises(HTTPException) as failed:
+        real_send_account_email("private-user@example.test", "verify", "private-token")
+    assert failed.value.status_code == 503
+    assert "provider_reason=unreadable_response_body" in caplog.text
+    assert "private-user@example.test" not in caplog.text
+
+
 def test_resend_incomplete_configuration_cannot_advertise_public_auth(client, monkeypatch):
     monkeypatch.setenv("CARUSEL_ENV", "production")
     monkeypatch.setenv("CARUSEL_ACCOUNTS_PUBLIC_READY", "1")

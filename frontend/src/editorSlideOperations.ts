@@ -29,7 +29,16 @@ export function duplicateEditorSlideAt(
   const index=slides.findIndex(slide=>slide.id===id);
   if (index<0 || slides.length < 2 || slides.length >= MAX_EDITOR_SLIDES) return slides;
   const source=slides[index];
-  const copy: Slide={...source,id:makeId(),role:"content"};
+  // Text geometry is nested; a cloned slide must never share mutable placements
+  // with the original even if a future editor changes placement objects in place.
+  const copy: Slide={
+    ...source,id:makeId(),role:"content",
+    textBlocks: source.textBlocks ? {
+      eyebrow:source.textBlocks.eyebrow ? {...source.textBlocks.eyebrow} : undefined,
+      title:source.textBlocks.title ? {...source.textBlocks.title} : undefined,
+      body:source.textBlocks.body ? {...source.textBlocks.body} : undefined
+    } : undefined
+  };
   const insertAt=Math.min(index+1,slides.length-1);
   const next=[...slides];
   next.splice(insertAt,0,copy);

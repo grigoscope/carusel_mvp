@@ -12,15 +12,16 @@ import {
   type Account
 } from "./accountApi";
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
+import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
 import { clampTextPlacement } from "./textLayout";
 import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing";
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
-import { reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
-import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, readProjects, searchLocalProjects } from "./projectStore";
-import type { Draft, LocalProject } from "./projectStore";
+import { applyComposerPreset, composerPresets, moveIdeaCard, reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
+import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, filterAndSortProjects, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
+import type { Draft, LocalProject, ProjectSort } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2;
@@ -38,7 +39,13 @@ function downloadBlob(blob: Blob, filename: string): void {
 export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
   const [projectSearch, setProjectSearch] = useState("");
-  const visibleProjects = searchLocalProjects(projects, projectSearch);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const [backupImportBusy, setBackupImportBusy] = useState(false);
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [projectSort, setProjectSort] = useState<ProjectSort>("updated");
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [projectNameInput, setProjectNameInput] = useState("");
+  const visibleProjects = filterAndSortProjects(projects, projectSearch, favoriteOnly, projectSort);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
   const {
@@ -322,6 +329,74 @@ export default function App() {
     }
   }
 
+  function downloadProjectBackup(selected: LocalProject[]): void {
+    try {
+      const content = createProjectBackup(selected);
+      downloadBlob(new Blob([content], {type: "application/json;charset=utf-8"}), backupFilename());
+      setError("");
+      setNotice(selected.length === 1 ? "Копия карусели скачана." : "Резервная копия проектов скачана.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось создать резервную копию.");
+    }
+  }
+
+  async function importProjectBackupFile(file: File): Promise<void> {
+    if (backupImportBusy) return;
+    setBackupImportBusy(true);
+    const snapshot = currentProjectsRef.current;
+    try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error("Размер файла не должен превышать 25 МБ.");
+      const content = await file.text();
+      const incoming = parseProjectBackup(content, snapshot);
+      if (snapshot !== currentProjectsRef.current) {
+        throw new Error("За время чтения файла проекты изменились. Попробуй импорт ещё раз.");
+      }
+      const merged = [...incoming, ...snapshot];
+      if (!persistProjects(merged)) {
+        throw new Error("Недостаточно места в браузере. Старые проекты не затронуты.");
+      }
+      setProjects(merged);
+      setProjectSearch("");
+      setFavoriteOnly(false);
+      setStorageWarning(false);
+      setError("");
+      setNotice("Восстановлено проектов: " + incoming.length + ". Исходные проекты не изменены.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось импортировать проекты.");
+    } finally {
+      setBackupImportBusy(false);
+    }
+  }
+
+  function updateSavedProject(updated: LocalProject, noticeMessage: string): void {
+    const next = projects.map(item => item.id === updated.id ? updated : item);
+    if (!persistProjects(next)) {
+      setStorageWarning(true);
+      setError("Не удалось сохранить изменения: не хватает места в браузере.");
+      return;
+    }
+    setProjects(next);
+    setStorageWarning(false);
+    setError("");
+    setNotice(noticeMessage);
+    setEditingProjectId(null);
+  }
+
+  function saveProjectName(project: LocalProject): void {
+    try {
+      updateSavedProject(renameLocalProject(project, projectNameInput),
+        "Название обновлено. Тексты слайдов не изменились.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Некорректное название.");
+    }
+  }
+
+  function toggleProjectFavorite(project: LocalProject): void {
+    const favorite = !project.draft.favorite;
+    updateSavedProject(setProjectFavorite(project, favorite),
+      favorite ? "Добавлено в избранное." : "Удалено из избранного.");
+  }
+
   function duplicateProject(project: LocalProject): void {
     if (projects.length >= 40) {
       setError("Лимит локальных проектов — 40. Удали ненужные перед копированием.");
@@ -337,6 +412,7 @@ export default function App() {
         return;
       }
       setProjects(updated);
+      setStorageWarning(false);
       setProjectSearch("");
       setError("");
       setNotice("Копия проекта создана. Оригинал не изменён.");
@@ -356,9 +432,16 @@ export default function App() {
   }
 
   function deleteProject(project: LocalProject): void {
-    if (!window.confirm("Удалить проект «" + (project.draft.topic || "Без названия") +
+    if (!window.confirm("Удалить проект «" + projectDisplayName(project) +
       "»? Это действие нельзя отменить.")) return;
-    setProjects(previous => previous.filter(item => item.id !== project.id));
+    const updated = projects.filter(item => item.id !== project.id);
+    if (!persistProjects(updated)) {
+      setStorageWarning(true);
+      setError("Не удалось сохранить удаление. Попробуй ещё раз.");
+      return;
+    }
+    setProjects(updated);
+    setStorageWarning(false);
     if (projectId === project.id) {
       setProjectId(null);
       resetDraft(emptyDraft());
@@ -392,6 +475,20 @@ export default function App() {
 
   function deleteIdeaSlide(id: string): void {
     setDraft(old=>({...old,ideaSlides:removeIdeaCard(old.ideaSlides,id)}));
+  }
+
+  function reorderIdeaSlide(id: string, direction: -1 | 1): void {
+    setDraft(old => ({...old,ideaSlides:moveIdeaCard(old.ideaSlides,id,direction)}));
+  }
+
+  function applyBlankStructure(preset: typeof composerPresets[number]["id"]): void {
+    if (ideaSlides.length !== 2 || slides.length > 0) return;
+    setDraft(old => ({
+      ...old,
+      ideaSlides: applyComposerPreset(old.ideaSlides,preset,createLocalId)
+    }));
+    setError("");
+    setNotice("Структура добавлена. Теперь заполни заголовки слайдов.");
   }
 
   function addEditorSlide(): void {
@@ -1103,6 +1200,22 @@ export default function App() {
             <h2>Мои проекты</h2>
             <span>{projects.length} из 40 · хранятся в этом браузере</span>
           </div>
+          <div className="projects-backup-actions" aria-label="Резервные копии проектов">
+            <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
+              onClick={() => downloadProjectBackup(projects)}>↓ Скачать все проекты</button>
+            <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
+              onClick={() => backupInputRef.current?.click()}>
+              {backupImportBusy ? "Импортируем…" : "↑ Восстановить из файла"}
+            </button>
+            <input ref={backupInputRef} type="file" accept=".json,application/json"
+              className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void importProjectBackupFile(file);
+              }}/>
+            <small>Файл содержит тексты и картинки. Храни его в надёжном месте.</small>
+          </div>
           {projects.length ? (<>
             <div className="projects-search">
               <label htmlFor="project-search">Поиск проектов</label>
@@ -1113,12 +1226,28 @@ export default function App() {
                 {projectSearch && <button type="button" className="projects-search-clear"
                   onClick={() => setProjectSearch("")}>Сбросить</button>}
               </div>
+              <div className="projects-controls">
+                <label className="projects-favorites-filter">
+                  <input type="checkbox" checked={favoriteOnly}
+                    onChange={event => setFavoriteOnly(event.target.checked)}/>
+                  Только избранное
+                </label>
+                <label className="projects-sort-label">
+                  Сортировка
+                  <select value={projectSort} onChange={event =>
+                    setProjectSort(event.target.value as ProjectSort)}>
+                    <option value="updated">Недавно изменённые</option>
+                    <option value="created">Недавно созданные</option>
+                    <option value="name">По названию</option>
+                  </select>
+                </label>
+              </div>
             </div>
             {visibleProjects.length ? <div className="project-grid">
               {visibleProjects.map(project => (
                 <article key={project.id} className="project-card">
                   <button className="project-open" type="button" onClick={() => openProject(project)}
-                    aria-label={"Открыть проект " + (project.draft.topic || "Без названия")}>
+                    aria-label={"Открыть проект " + projectDisplayName(project)}>
                     <span className="project-art" style={{
                       background: themes[project.draft.theme].gradient
                         ? `linear-gradient(135deg, ${themes[project.draft.theme].gradient!.from}, ${themes[project.draft.theme].gradient!.to})`
@@ -1126,23 +1255,46 @@ export default function App() {
                       color: themes[project.draft.theme].foreground
                     }}>
                       <span className="project-art-label">SWIPELAB</span>
-                      <strong>{project.draft.topic || "Новая идея"}</strong>
+                      <strong>{projectDisplayName(project)}</strong>
                       <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
                     </span>
                     <span className="project-info">
-                      <strong>{project.draft.topic || "Без названия"}</strong>
+                      <strong>{projectDisplayName(project)}</strong>
                       <small>{project.draft.slides.length ? "Готов к редактированию" : "Черновик"} ·
                         {" "}Изменён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</small>
                     </span>
                   </button>
+                  {editingProjectId === project.id && <form className="project-rename-form"
+                    onSubmit={event => {event.preventDefault();saveProjectName(project);}}>
+                    <label htmlFor={"rename-" + project.id}>Название проекта</label>
+                    <input id={"rename-" + project.id} value={projectNameInput} autoFocus
+                      maxLength={80} required onChange={event => setProjectNameInput(event.target.value)}/>
+                    <div className="project-rename-buttons">
+                      <button className="btn btn-primary" type="submit">Сохранить</button>
+                      <button className="btn" type="button" onClick={() => setEditingProjectId(null)}>
+                        Отмена
+                      </button>
+                    </div>
+                  </form>}
                   <div className="project-actions">
+                    <button type="button" className="project-favorite"
+                      aria-pressed={!!project.draft.favorite}
+                      onClick={() => toggleProjectFavorite(project)}>
+                      {project.draft.favorite ? "★ Избранное" : "☆ В избранное"}
+                    </button>
+                    <button type="button" className="project-rename" onClick={() => {
+                      setEditingProjectId(project.id);
+                      setProjectNameInput(projectDisplayName(project));
+                    }}>Переименовать</button>
+                    <button className="project-download" type="button"
+                      onClick={() => downloadProjectBackup([project])}>Скачать</button>
                     <button className="project-duplicate" type="button"
                       disabled={projects.length >= 40} onClick={() => duplicateProject(project)}
-                      aria-label={"Создать копию проекта " + (project.draft.topic || "Без названия")}>
+                      aria-label={"Создать копию проекта " + projectDisplayName(project)}>
                       Дублировать
                     </button>
                     <button className="project-delete" type="button" onClick={() => deleteProject(project)}
-                      aria-label={"Удалить проект " + (project.draft.topic || "Без названия")}>
+                      aria-label={"Удалить проект " + projectDisplayName(project)}>
                       Удалить
                     </button>
                   </div>
@@ -1154,8 +1306,12 @@ export default function App() {
               </button>}
             </div> : (
               <div className="projects-no-matches" role="status">
-                <p>Ничего не нашлось по запросу «{projectSearch.trim()}».</p>
-                <button type="button" className="btn" onClick={() => setProjectSearch("")}>
+                <p>{favoriteOnly
+                  ? "Среди избранного ничего не найдено."
+                  : "Ничего не нашлось по запросу «" + projectSearch.trim() + "»."}</p>
+                <button type="button" className="btn" onClick={() => {
+                  setProjectSearch(""); setFavoriteOnly(false);
+                }}>
                   Показать все проекты
                 </button>
               </div>
@@ -1202,6 +1358,24 @@ export default function App() {
               </div>
               {step === 0 && <div className="section">
                   <p className="composer-intro">Обложка и финал уже на месте. Добавляй новые слайды между любыми карточками и проверяй результат во вкладке «Превью».</p>
+                  <section className="composer-preset-section" aria-label="Быстрые структуры карусели">
+                    <h3>Начать со структуры</h3>
+                    <p>Добавим пустые карточки с подсказками. Тексты и факты остаются за тобой.</p>
+                    <div className="composer-preset-grid">
+                      {composerPresets.map(preset => (
+                        <button type="button" key={preset.id} className="composer-preset-button"
+                          disabled={ideaSlides.length !== 2 || slides.length > 0}
+                          onClick={() => applyBlankStructure(preset.id)}>
+                          <strong>{preset.name}</strong><small>{preset.description}</small>
+                        </button>
+                      ))}
+                    </div>
+                    {(ideaSlides.length !== 2 || slides.length > 0) &&
+                      <small className="composer-preset-hint">
+                        Для сохранности черновика структуры доступны только до добавления слайдов.
+                        Отменить последнее действие можно через Ctrl+Z.
+                      </small>}
+                  </section>
                   <div className="composer-stack" aria-label="Последовательность слайдов">
                     {ideaSlides.map((slide, index) => (
                       <div className="composer-stack-entry" key={slide.id}>
@@ -1221,6 +1395,10 @@ export default function App() {
                           platform={platform} ratioWidth={ratioWidth} ratioHeight={ratioHeight}
                           theme={theme} handle={handle}
                           onChange={(field,value) => updateIdeaSlide(slide.id,field,value)}
+                          onMoveUp={slide.role === "content" && index > 1
+                            ? () => reorderIdeaSlide(slide.id,-1) : undefined}
+                          onMoveDown={slide.role === "content" && index < ideaSlides.length-2
+                            ? () => reorderIdeaSlide(slide.id,1) : undefined}
                           onDelete={slide.role === "content" ? () => deleteIdeaSlide(slide.id) : undefined} />
                       </div>
                     ))}

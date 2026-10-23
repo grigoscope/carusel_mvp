@@ -1281,12 +1281,12 @@ export default function App() {
               <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
                 onClick={() => downloadProjectBackup(projects)}
                 title="Экспортировать все проекты в JSON-файл на устройство">
-                <Icon name="download" size={15}/> Экспорт проектов
+                <Icon name="upload" size={15}/> Экспорт проектов
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
                 onClick={() => backupInputRef.current?.click()}
                 title="Импортировать проекты из JSON-файла в этот браузер">
-                {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
+                <Icon name="download" size={15}/> {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
               </button>
               <input ref={backupInputRef} type="file" accept=".json,application/json"
                 className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
@@ -1349,7 +1349,6 @@ export default function App() {
                           : themes[project.draft.theme].background,
                         color: themes[project.draft.theme].foreground
                       }}>
-                        <span className="project-art-label">SWIPELAB</span>
                         <strong>{project.draft.slides[0]?.title || project.draft.ideaSlides[0]?.title || projectDisplayName(project)}</strong>
                         <span className="project-art-pages">{project.draft.slides.length || "—"} слайдов</span>
                       </span>
@@ -1359,7 +1358,7 @@ export default function App() {
                       aria-label={(project.draft.favorite ? "Убрать из избранного: " : "Добавить в избранное: ") + projectDisplayName(project)}
                       title={project.draft.favorite ? "Убрать из избранного" : "Добавить в избранное"}
                       onClick={() => toggleProjectFavorite(project)}>
-                      <Icon name="star" size={20} filled={!!project.draft.favorite}/>
+                      <Icon name="star" size={17} filled={!!project.draft.favorite}/>
                     </button>
                   </div>
                   <div className="project-info">

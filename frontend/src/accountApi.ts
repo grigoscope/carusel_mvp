@@ -166,7 +166,6 @@ export function generatePremiumCarousel(payload: {
  */
 export interface PremiumEnquiryResult {
   mailto_url: string;
-  telegram_notified: boolean;
 }
 export function createPremiumEnquiry(payload:{
   period:"monthly"|"yearly"; currency:"usd"|"rub";

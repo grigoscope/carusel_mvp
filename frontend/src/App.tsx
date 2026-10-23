@@ -19,7 +19,7 @@ import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
 import { reconcileComposedSlides, insertIdeaCard, newContentSlide, removeIdeaCard } from "./ideaComposer";
-import { canProceed, createProject, createLocalId, emptyDraft, persistProjects, readProjects } from "./projectStore";
+import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, readProjects, searchLocalProjects } from "./projectStore";
 import type { Draft, LocalProject } from "./projectStore";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
@@ -37,6 +37,8 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 export default function App() {
   const [projects, setProjects] = useState<LocalProject[]>(readProjects);
+  const [projectSearch, setProjectSearch] = useState("");
+  const visibleProjects = searchLocalProjects(projects, projectSearch);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [step, setStep] = useState<FlowStep>(0);
   const {
@@ -309,6 +311,29 @@ export default function App() {
       closeExportMenu();
     } catch {
       setError("Не удалось создать проект. Попробуй ещё раз.");
+    }
+  }
+
+  function duplicateProject(project: LocalProject): void {
+    if (projects.length >= 40) {
+      setError("Лимит локальных проектов — 40. Удали ненужные перед копированием.");
+      return;
+    }
+    try {
+      const duplicate = duplicateLocalProject(project);
+      const updated = [duplicate, ...projects];
+      // Save first: QuotaExceededError must not leave a phantom copy in UI.
+      if (!persistProjects(updated)) {
+        setStorageWarning(true);
+        setError("Не хватает места в браузере для копии. Исходный проект сохранён.");
+        return;
+      }
+      setProjects(updated);
+      setProjectSearch("");
+      setError("");
+      setNotice("Копия проекта создана. Оригинал не изменён.");
+    } catch {
+      setError("Не удалось скопировать проект. Исходный проект сохранён.");
     }
   }
 
@@ -1067,9 +1092,19 @@ export default function App() {
             <h2>Мои проекты</h2>
             <span>{projects.length} из 40 · хранятся в этом браузере</span>
           </div>
-          {projects.length ? (
-            <div className="project-grid">
-              {projects.map(project => (
+          {projects.length ? (<>
+            <div className="projects-search">
+              <label htmlFor="project-search">Поиск проектов</label>
+              <div className="projects-search-controls">
+                <input id="project-search" type="search" value={projectSearch}
+                  onChange={event => setProjectSearch(event.target.value)}
+                  placeholder="Название карусели…" autoComplete="off" />
+                {projectSearch && <button type="button" className="projects-search-clear"
+                  onClick={() => setProjectSearch("")}>Сбросить</button>}
+              </div>
+            </div>
+            {visibleProjects.length ? <div className="project-grid">
+              {visibleProjects.map(project => (
                 <article key={project.id} className="project-card">
                   <button className="project-open" type="button" onClick={() => openProject(project)}
                     aria-label={"Открыть проект " + (project.draft.topic || "Без названия")}>
@@ -1089,17 +1124,32 @@ export default function App() {
                         {" "}Изменён {new Date(project.updatedAt).toLocaleDateString("ru-RU")}</small>
                     </span>
                   </button>
-                  <button className="project-delete" type="button" onClick={() => deleteProject(project)}
-                    aria-label={"Удалить проект " + (project.draft.topic || "Без названия")}>
-                    Удалить
-                  </button>
+                  <div className="project-actions">
+                    <button className="project-duplicate" type="button"
+                      disabled={projects.length >= 40} onClick={() => duplicateProject(project)}
+                      aria-label={"Создать копию проекта " + (project.draft.topic || "Без названия")}>
+                      Дублировать
+                    </button>
+                    <button className="project-delete" type="button" onClick={() => deleteProject(project)}
+                      aria-label={"Удалить проект " + (project.draft.topic || "Без названия")}>
+                      Удалить
+                    </button>
+                  </div>
                 </article>
               ))}
-              <button type="button" className="project-add-card" onClick={createNewProject}>
+              {!projectSearch.trim() && <button type="button" className="project-add-card"
+                disabled={projects.length >= 40} onClick={createNewProject}>
                 <span aria-hidden="true">＋</span><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
-              </button>
-            </div>
-          ) : (
+              </button>}
+            </div> : (
+              <div className="projects-no-matches" role="status">
+                <p>Ничего не нашлось по запросу «{projectSearch.trim()}».</p>
+                <button type="button" className="btn" onClick={() => setProjectSearch("")}>
+                  Показать все проекты
+                </button>
+              </div>
+            )}
+          </>) : (
             <div className="projects-empty">
               <span aria-hidden="true">✳</span>
               <h3>Здесь будет твоя коллекция.</h3>

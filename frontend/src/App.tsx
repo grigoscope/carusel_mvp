@@ -182,7 +182,10 @@ export default function App() {
       if (cancelled) return;
       setAccountFeatureChecked(true);
       setAccountsAvailable(available);
-      if (!available) return;
+      if (!available) {
+        setAccount(null);
+        return;
+      }
       if (emailLink) {
         // Do not overwrite a freshly verified session with stale /auth/me.
         setAccountDialogOpen(true);
@@ -192,7 +195,9 @@ export default function App() {
         const current = await currentAccount();
         if (!cancelled) setAccount(current);
       } catch {
-        // Local projects remain usable when the account backend is offline.
+        // A stale session must never authorize project creation after
+        // the server stops recognizing it or becomes unreachable.
+        if (!cancelled) setAccount(null);
       }
     })();
     return () => { cancelled = true; };

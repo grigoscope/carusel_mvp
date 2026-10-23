@@ -1158,3 +1158,88 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .account-panel { padding: 24px 19px; }
   .account-panel h2 { margin-top: 21px; }
 }
+
+
+/* Minimal project dashboard: actions reveal on hover, focus, or touch devices. */
+.projects-section-title { align-items: center; margin-bottom: 22px; }
+.projects-section-title .projects-backup-actions { margin: 0; gap: 8px; }
+.projects-section-title .projects-backup-actions .btn {
+  min-height: 36px; padding: 7px 11px; font-size: 11px;
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid #ddc9b7; border-radius: 9px; white-space: nowrap;
+}
+.projects-search { margin: 0 0 19px; max-width: 540px; }
+.projects-search-trigger {
+  display: inline-flex; align-items: center; gap: 9px;
+  border: 1px solid #e2d0be; border-radius: 10px; background: #fffaf4;
+  color: #745441; padding: 10px 12px; min-height: 40px;
+  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.projects-search-trigger:hover { border-color: #b48a6c; }
+.projects-search-panel {
+  margin-top: 12px; padding: 16px; border: 1px solid #e8d9cc;
+  background: #fffaf5; border-radius: 13px;
+}
+.project-preview-wrap { position: relative; }
+.project-favorite-star {
+  position: absolute; z-index: 2; top: 23px; left: 24px;
+  width: 31px; height: 31px; border: 1px solid #ffffff66;
+  border-radius: 50%; background: #fffaf4e8; color: #98755b;
+  box-shadow: 0 2px 8px #00000016; font-size: 21px; line-height: 1;
+  display: grid; place-items: center; cursor: pointer;
+}
+.project-favorite-star[aria-pressed="true"] { color: #bd812b; }
+.project-favorite-star:hover { transform: scale(1.08); }
+.project-info { padding: 13px 19px 8px; }
+.project-title-button {
+  border: 0; padding: 0; width: 100%; min-height: 22px;
+  background: transparent; color: inherit; text-align: left;
+  cursor: text; position: relative;
+}
+.project-title-button strong { font-size: 14px; }
+.project-title-button::after {
+  content: "Переименовать"; pointer-events: none; position: absolute;
+  right: 0; bottom: calc(100% + 5px);
+  padding: 5px 8px; border-radius: 7px; background: #594137;
+  color: white; font-size: 10px; opacity: 0; transition: opacity .15s ease;
+}
+.project-title-button:hover::after, .project-title-button:focus-visible::after { opacity: 1; }
+.project-title-button:hover strong { text-decoration: underline; text-decoration-style: dotted; }
+.project-title-editor { display: flex; align-items: center; gap: 5px; }
+.project-title-editor input {
+  min-width: 0; width: 100%; min-height: 30px; border: 1px solid #b99578;
+  border-radius: 7px; background: #fff; padding: 5px 8px; color: #50392f;
+  font: inherit; font-size: 13px;
+}
+.project-title-editor button {
+  background: #87624e; border: 0; border-radius: 7px; color: white;
+  min-width: 30px; min-height: 30px; cursor: pointer;
+}
+.project-actions {
+  display: flex; flex-wrap: nowrap; gap: 5px; justify-content: space-between;
+  padding: 0 16px 11px; opacity: 0; pointer-events: none;
+  transition: opacity .18s ease;
+}
+.project-card:hover .project-actions,
+.project-card:focus-within .project-actions {
+  opacity: 1; pointer-events: auto;
+}
+.project-actions button {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 5px; white-space: nowrap; font-size: 10px;
+  text-decoration: none; border-radius: 7px; padding: 8px 5px;
+}
+.project-actions button:hover:not(:disabled) { background: #f2e8de; }
+@media (hover: none), (pointer: coarse) {
+  .project-actions { opacity: 1; pointer-events: auto; }
+}
+@media (max-width: 740px) {
+  .projects-section-title { align-items: flex-start; }
+  .project-favorite-star { top: 20px; left: 20px; }
+}
+@media (max-width: 540px) {
+  .projects-section-title { flex-direction: column; }
+  .projects-section-title .projects-backup-actions { width: 100%; flex-wrap: wrap; }
+  .projects-section-title .projects-backup-actions .btn { flex: 1; justify-content: center; }
+  .projects-section-title .projects-backup-actions small { display: none; }
+}

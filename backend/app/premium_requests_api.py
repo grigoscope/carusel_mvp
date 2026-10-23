@@ -23,6 +23,8 @@ _PRICES = {
 }
 _PERIODS = {"monthly": "Monthly (1 month)", "yearly": "Yearly (12 months)"}
 _CURRENCIES = {"usd": "USD", "rub": "RUB"}
+# Public billing contact: users see this address when composing an email enquiry.
+_DEFAULT_PREMIUM_CONTACT_EMAIL = "grigoriychepel1@gmail.com"
 
 
 class EnquiryPayload(BaseModel):
@@ -35,7 +37,7 @@ class EnquiryResponse(BaseModel):
 
 
 def contact_email() -> str:
-    candidate = os.getenv("CARUSEL_PREMIUM_CONTACT_EMAIL", "").strip()
+    candidate = os.getenv("CARUSEL_PREMIUM_CONTACT_EMAIL", _DEFAULT_PREMIUM_CONTACT_EMAIL).strip()
     try:
         return normalized_email(candidate)
     except ValueError:

@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import subprocess
 from pathlib import Path
 from unittest import TestCase, mock
 
@@ -59,3 +61,35 @@ class SmokeContractTests(TestCase):
         self.assertIn("**/.env", ignored)
         self.assertIn("**/*.db", ignored)
         self.assertIn("**/.venv/", ignored)
+
+    def test_staging_migration_does_not_use_pooled_url(self):
+        entrypoint = str(ROOT / "scripts" / "deploy" / "entrypoint.sh")
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "CARUSEL_MIGRATE_ON_START": "1",
+            "CARUSEL_DEPLOYMENT_STAGE": "staging",
+            "CARUSEL_DATABASE_URL": "postgresql+psycopg://test:pass@pooled.example/swipelab",
+            "CARUSEL_MIGRATION_DATABASE_URL": "postgresql+psycopg://test:pass@pooled-pooler.example/swipelab",
+        }
+        rejected = subprocess.run(["sh", entrypoint], env=env,
+                                  text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Refusing pooled URL", rejected.stderr)
+
+        del env["CARUSEL_MIGRATION_DATABASE_URL"]
+        missing = subprocess.run(["sh", entrypoint], env=env,
+                                 text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("Both CARUSEL_DATABASE_URL", missing.stderr)
+
+    def test_automatic_migrations_refuse_non_staging_mode(self):
+        entrypoint = str(ROOT / "scripts" / "deploy" / "entrypoint.sh")
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "CARUSEL_MIGRATE_ON_START": "1",
+            "CARUSEL_DEPLOYMENT_STAGE": "production",
+        }
+        rejected = subprocess.run(["sh", entrypoint], env=env,
+                                  text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Refusing automatic migrations", rejected.stderr)

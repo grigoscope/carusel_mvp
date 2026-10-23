@@ -81,13 +81,13 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
   async function submit(event: FormEvent){
     event.preventDefault();
     const input={prompt:prompt.trim(),slideCount:count,mode};
-    if(!validAiInput(input)){
-      setError("Опиши идею подробнее (15–3000 символов), выбери от 3 до 12 слайдов.");
-      return;
-    }
     if(!premium){
       onClose();
       onPremium();
+      return;
+    }
+    if(!validAiInput(input)){
+      setError("Опиши идею подробнее (15–3000 символов), выбери от 3 до 12 слайдов.");
       return;
     }
     setBusy(true);setError("");
@@ -97,12 +97,13 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
   }
 
   return <dialog ref={ref} className="ai-dialog" aria-labelledby="ai-dialog-title"
-    onClose={onClose} onClick={e=>{if(e.target===ref.current)onClose();}}>
+    onClose={onClose} onCancel={event=>{if(busy)event.preventDefault();}}
+    onClick={e=>{if(!busy && e.target===ref.current)onClose();}}>
     <div className="ai-dialog-panel">
       <div className="ai-dialog-heading">
         <div className="ai-dialog-icon"><Icon name="mic" size={22}/></div>
         <span className="ai-premium-label"><Icon name="sparkles" size={13}/> PREMIUM</span>
-        <button type="button" className="ai-dialog-close" onClick={onClose} aria-label="Закрыть">
+        <button type="button" className="ai-dialog-close" onClick={onClose} disabled={busy} aria-label="Закрыть">
           <Icon name="close"/>
         </button>
       </div>
@@ -121,7 +122,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
             {recording?"Стоп":"Диктовать"}
           </button>
         </div>
-        <p className="ai-speech-disclaimer">Диктовка зависит от браузера: он может отправлять аудио своему сервису распознавания. Можно использовать текст вместо микрофона.</p>
+        <p className="ai-speech-disclaimer">Распознавание голоса может использовать сервис браузера. При генерации текст описания отправляется поставщику ИИ. Можно вводить запрос вручную.</p>
         <div className="ai-dialog-options">
           <label>Количество слайдов: <strong>{count}</strong>
             <input aria-label="Количество слайдов" type="range" min={3} max={12} value={count}
@@ -141,7 +142,7 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
           <Icon name="crown" size={16}/> Создание с помощью ИИ — функция Premium.
           Подписка пока не продаётся.
         </p>}
-        <button type="submit" disabled={busy || recording || !validAiInput({prompt,slideCount:count,mode})}
+        <button type="submit" disabled={busy || recording || (premium && !validAiInput({prompt,slideCount:count,mode}))}
           className="btn btn-primary ai-dialog-submit">
           <Icon name="sparkles" size={18}/>
           {busy?"Генерируем…" : premium?"Сгенерировать карусель":"Посмотреть Premium"}

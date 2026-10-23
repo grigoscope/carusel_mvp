@@ -277,9 +277,10 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   padding: clamp(30px, 5vw, 72px); box-shadow: 0 18px 45px #654c3610;
 }
 .projects-intro::after {
-  content: "✳"; position: absolute; right: 5%; bottom: -125px; z-index: -1;
-  font-size: clamp(210px, 35vw, 420px); font-family: Georgia, serif;
-  color: #c69d7930; line-height: 1; pointer-events: none;
+  content: ""; position: absolute; right: 4%; bottom: -98px; z-index: -1;
+  width: min(36vw, 330px); height: min(36vw, 330px);
+  border: 24px solid #c69d7920; border-radius: 36% 64% 56% 44%;
+  transform: rotate(-18deg); pointer-events: none;
 }
 .projects-intro h1 { max-width: 670px; margin: 15px 0 18px; color: #50392f; font-family: Georgia, serif; font-weight: 500; font-size: clamp(36px, 5.1vw, 65px); line-height: 1.03; letter-spacing: -2px; }
 .projects-intro h1 em { color: #aa7958; font-weight: 500; }
@@ -1451,3 +1452,13 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .ai-entry-hint {left:auto;right:-6px;transform:none}
 }
 @media (prefers-reduced-motion: reduce) {.ai-entry-button {transition:none}}
+
+.ai-speech-disclaimer {font-size:10px;line-height:1.5;color:#967d6a;margin:7px 0 13px}
+
+/* Legacy CSS targeted textual spans; SVG redesign uses real icons. */
+.brand-title > .swipelab-wordmark {color:inherit;}
+.brand-title .swipelab-wordmark > span {color:#bc906e;}
+.project-add-card > svg {
+  width:54px;height:54px;padding:11px;margin-bottom:5px;border-radius:50%;
+  background:#e9d6c3;color:#76523d;
+}

@@ -4,6 +4,8 @@ import { outputFormats } from "./platformFormats";
 import { canvasToBlob, makePdf, makeZip, safeFilename } from "./export";
 import { loadSlideImage, optimizeImageFile } from "./images";
 import { PremiumDialog } from "./PremiumDialog";
+import { Icon } from "./Icon";
+import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
 import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks, type AccountEmailLink } from "./authLink";
 import {
@@ -27,19 +29,6 @@ import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } fro
 
 type FlowStep = 0 | 1 | 2 | 3;
 
-function ProjectGlyph({kind}: {kind: "download" | "duplicate" | "trash"}) {
-  return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {kind === "download" ? <>
-      <path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>
-    </> : kind === "duplicate" ? <>
-      <rect x="8" y="8" width="12" height="12" rx="2"/>
-      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
-    </> : <>
-      <path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6m4-6v6"/>
-    </>}
-  </svg>;
-}
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -1147,15 +1136,15 @@ export default function App() {
             ? "Изменения не сохраняются. Проверь свободное место в браузере."
             : error || notice}</span>
           {!storageWarning && <button type="button" aria-label="Скрыть уведомление"
-            onClick={() => { setError(""); setNotice(""); }}>×</button>}
+            onClick={() => { setError(""); setNotice(""); }}><Icon name="close" size={15}/></button>}
         </div>
       )}
       <header className="topbar">
         <button type="button" className="brand brand-nav" onClick={backToDashboard}
           aria-label="Вернуться в мои проекты">
-          <div className="brand-mark" aria-hidden="true">S</div>
+          <SwipeMark size={42} className="brand-mark brand-mark-svg"/>
           <div>
-            <div className="brand-title">Swipe<span>Lab</span></div>
+            <div className="brand-title"><SwipeWordmark/></div>
             <div className="brand-subtitle">ТВОЯ СТУДИЯ КАРУСЕЛЕЙ</div>
           </div>
         </button>
@@ -1164,13 +1153,13 @@ export default function App() {
           {accountsAvailable && <button type="button" className="account-header-trigger"
             onClick={() => setAccountDialogOpen(true)}
             aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
-            <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : "◯"}</span>
+            <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : <Icon name="user" size={14}/>}</span>
             <span>{account ? "Мой аккаунт" : "Войти"}</span>
           </button>}
           {!!projectId && step === 3 && slides.length ? (
             <details className="export-menu" ref={exportMenuRef}>
               <summary className="btn btn-primary export-trigger" aria-label="Варианты экспорта">
-                <span aria-hidden="true">↓</span> Экспорт <span className="chevron" aria-hidden="true">⌄</span>
+                <Icon name="download" size={17}/> Экспорт <span className="chevron" aria-hidden="true"><Icon name="chevron-down" size={16}/></span>
               </summary>
               <div className="export-popover">
                 <div className="export-popover-heading">
@@ -1179,23 +1168,23 @@ export default function App() {
                 </div>
                 <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportPng(); }}>
-                  <span className="export-icon" aria-hidden="true">▧</span>
+                  <span className="export-icon" aria-hidden="true"><Icon name="image" size={20}/></span>
                   <span><strong>Текущий слайд</strong><small>PNG · 1080 px</small></span>
                 </button>
                 <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportAll("zip"); }}>
-                  <span className="export-icon" aria-hidden="true">▦</span>
+                  <span className="export-icon" aria-hidden="true"><Icon name="files" size={20}/></span>
                   <span><strong>Все слайды</strong><small>ZIP · PNG по отдельности</small></span>
                 </button>
                 <button type="button" disabled={!!exportBusy}
                   onClick={() => { closeExportMenu(); void exportAll("pdf"); }}>
-                  <span className="export-icon" aria-hidden="true">▤</span>
+                  <span className="export-icon" aria-hidden="true"><Icon name="file-text" size={20}/></span>
                   <span><strong>Документ</strong><small>PDF · вся карусель</small></span>
                 </button>
               </div>
             </details>
           ) : projectId && step === 3 ? (
-            <button className="btn btn-primary" disabled title="Сначала собери карусель">↓ Экспорт</button>
+            <button className="btn btn-primary" disabled title="Сначала собери карусель"><Icon name="download" size={16}/> Экспорт</button>
           ) : null}
         </div>
       </header>
@@ -1206,7 +1195,7 @@ export default function App() {
             <h1>Идеи становятся <em>историями.</em></h1>
             <p>Каждая карусель — отдельный проект. Начни с идеи, выбери оформление и опубликуй.</p>
             <button type="button" className="btn btn-primary projects-create" onClick={createNewProject}>
-              <span aria-hidden="true">＋</span> Новый проект
+              <Icon name="plus" size={18}/> Новый проект
             </button>
           </div>
           <div className="projects-section-title">
@@ -1215,7 +1204,7 @@ export default function App() {
               <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
                 onClick={() => downloadProjectBackup(projects)}
                 title="Экспортировать все проекты в JSON-файл на устройство">
-                <ProjectGlyph kind="download"/> Экспорт проектов
+                <Icon name="download" size={15}/> Экспорт проектов
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
                 onClick={() => backupInputRef.current?.click()}
@@ -1242,7 +1231,7 @@ export default function App() {
                   strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                   <circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>
                 </svg>
-                Поиск проектов <span aria-hidden="true">{searchOpen ? "⌃" : "⌄"}</span>
+                Поиск проектов <Icon name={searchOpen ? "chevron-up" : "chevron-down"} size={15}/>
               </button>
               {searchOpen && <div id="projects-search-panel" className="projects-search-panel">
                 <label htmlFor="project-search">Название проекта</label>
@@ -1293,7 +1282,7 @@ export default function App() {
                       aria-label={(project.draft.favorite ? "Убрать из избранного: " : "Добавить в избранное: ") + projectDisplayName(project)}
                       title={project.draft.favorite ? "Убрать из избранного" : "Добавить в избранное"}
                       onClick={() => toggleProjectFavorite(project)}>
-                      {project.draft.favorite ? "★" : "☆"}
+                      <Icon name="star" size={20} filled={!!project.draft.favorite}/>
                     </button>
                   </div>
                   <div className="project-info">
@@ -1317,23 +1306,23 @@ export default function App() {
                   <div className="project-actions">
                     <button className="project-download" type="button"
                       title="Скачать JSON-копию" onClick={() => downloadProjectBackup([project])}>
-                      <ProjectGlyph kind="download"/> Скачать
+                      <Icon name="download" size={15}/> Скачать
                     </button>
                     <button className="project-duplicate" type="button"
                       disabled={projects.length >= 40} onClick={() => duplicateProject(project)}
                       aria-label={"Создать копию проекта " + projectDisplayName(project)}>
-                      <ProjectGlyph kind="duplicate"/> Дублировать
+                      <Icon name="copy" size={15}/> Дублировать
                     </button>
                     <button className="project-delete" type="button" onClick={() => deleteProject(project)}
                       aria-label={"Удалить проект " + projectDisplayName(project)}>
-                      <ProjectGlyph kind="trash"/> Удалить
+                      <Icon name="trash" size={15}/> Удалить
                     </button>
                   </div>
                 </article>
               ))}
               {!projectSearch.trim() && <button type="button" className="project-add-card"
                 disabled={projects.length >= 40} onClick={createNewProject}>
-                <span aria-hidden="true">＋</span><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
+                <Icon name="plus" size={35}/><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
               </button>}
             </div> : (
               <div className="projects-no-matches" role="status">
@@ -1349,17 +1338,17 @@ export default function App() {
             )}
           </>) : (
             <div className="projects-empty">
-              <span aria-hidden="true">✳</span>
+              <Icon name="sparkles" size={24}/>
               <h3>Здесь будет твоя коллекция.</h3>
               <p>Создай первый проект. К нему всегда можно вернуться с этого устройства.</p>
-              <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать →</button>
+              <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать <Icon name="arrow-right" size={16}/></button>
             </div>
           )}
         </main>
       ) : (
         <>
           <nav className="wizard-nav" aria-label="Этапы создания">
-            <button className="wizard-home" type="button" onClick={backToDashboard}>← Мои проекты</button>
+            <button className="wizard-home" type="button" onClick={backToDashboard}><Icon name="arrow-left" size={16}/> Мои проекты</button>
             <div className="wizard-steps">
               {(["Идея", "Слайды", "Оформление", "Редактор"] as const).map((label, index) => (
                 <button type="button" key={label}
@@ -1420,7 +1409,7 @@ export default function App() {
                               disabled={ideaSlides.length >= 30}
                               title={ideaSlides.length >= 30 ? "Максимум 30 слайдов" : "Вставить слайд здесь"}
                               aria-label={`Добавить слайд между ${index} и ${index + 1}`}>
-                              <span className="composer-add-icon" aria-hidden="true">＋</span>
+                              <span className="composer-add-icon" aria-hidden="true"><Icon name="plus" size={20}/></span>
                               <span>Добавить слайд</span>
                             </button>
                           </div>
@@ -1453,9 +1442,9 @@ export default function App() {
                   </div>}
                   <p className="dimension-hint">Экспорт: {dimensions.width} × {dimensions.height} px</p>
                   <div className="wizard-form-actions">
-                    <button type="button" className="btn" onClick={() => goToStep(0)}>← Назад</button>
+                    <button type="button" className="btn" onClick={() => goToStep(0)}><Icon name="arrow-left" size={15}/> Назад</button>
                     <button type="button" className="btn btn-primary" onClick={goToDesign}
-                      disabled={imageBusy || !!exportBusy}>Далее: оформление →</button>
+                      disabled={imageBusy || !!exportBusy}>Далее: оформление <Icon name="arrow-right" size={15}/></button>
                   </div>
               </div>}
 
@@ -1479,7 +1468,7 @@ export default function App() {
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
 
             <div className="wizard-form-actions">
-              <button className="btn" onClick={() => goToStep(1)}>← Назад</button>
+              <button className="btn" onClick={() => goToStep(1)}><Icon name="arrow-left" size={15}/> Назад</button>
               <button className="btn btn-primary" onClick={() => void runGeneration()}
                 disabled={imageBusy || !!exportBusy || !canProceed(draft)}>
                 Открыть редактор →
@@ -1496,16 +1485,16 @@ export default function App() {
               <div className="history-controls" role="group" aria-label="История редактирования">
                 <button type="button" className="history-button" onClick={undo}
                   disabled={!canUndo || imageBusy || !!exportBusy}
-                  title="Отменить (Ctrl+Z / Cmd+Z)" aria-label="Отменить действие">↶</button>
+                  title="Отменить (Ctrl+Z / Cmd+Z)" aria-label="Отменить действие"><Icon name="undo" size={17}/></button>
                 <button type="button" className="history-button" onClick={redo}
                   disabled={!canRedo || imageBusy || !!exportBusy}
                   title="Повторить (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
-                  aria-label="Повторить действие">↷</button>
+                  aria-label="Повторить действие"><Icon name="redo" size={17}/></button>
               </div>
               {selected && <button type="button" className="btn preview-paste-action"
                 disabled={imageBusy || !!exportBusy}
                 onClick={() => void pasteFromClipboard()}>
-                <span aria-hidden="true">＋</span> Вставить фото
+                <Icon name="plus" size={16}/> Вставить фото
               </button>}
               <div className="preview-counter">{slides.length ? `Слайд ${active + 1} из ${slides.length}` : "Новый проект"}</div>
             </div>
@@ -1514,7 +1503,7 @@ export default function App() {
             {selected ? (
               <>
                 <button className="nav-button" aria-label="Предыдущий слайд" disabled={active === 0}
-                  onClick={() => setActive(i => i - 1)}>‹</button>
+                  onClick={() => setActive(i => i - 1)}><Icon name="chevron-left" size={20}/></button>
                 <div className="preview-surface" style={{
                   aspectRatio: `${dimensions.width} / ${dimensions.height}`,
                   width: `min(calc(100% - var(--canvas-nav-room, 114px)), ${Math.round(690*displayRatio)}px, ${(61*displayRatio).toFixed(3)}vh)`
@@ -1546,7 +1535,7 @@ export default function App() {
                     <div className="image-selection" style={selectionStyle} aria-label="Выделенная фотография">
                       <div className={"image-floating-toolbar" + (picture.y < 120 ? " toolbar-bottom" : "")}>
                         <button type="button" onClick={() => setPremiumOpen(true)}>
-                          <span aria-hidden="true">✳</span> Убрать фон <span className="toolbar-pro">Premium</span>
+                          <Icon name="sparkles" size={24}/> Убрать фон <span className="toolbar-pro">Premium</span>
                         </button>
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
                       </div>
@@ -1592,7 +1581,7 @@ export default function App() {
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <button type="button" title="Редактировать на слайде"
                           onMouseDown={e=>e.preventDefault()}
-                          onClick={() => setEditingText(textSelected)}>✎</button>
+                          onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>
                         <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
                         <button type="button" title="Курсив" onMouseDown={e=>e.preventDefault()}
@@ -1614,11 +1603,11 @@ export default function App() {
                   )}
                 </div>
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}
-                  onClick={() => setActive(i => i + 1)}>›</button>
+                  onClick={() => setActive(i => i + 1)}><Icon name="chevron-right" size={20}/></button>
               </>
             ) : (
               <div className="empty-state">
-                <div className="empty-icon" aria-hidden="true">✳</div>
+                <div className="empty-icon" aria-hidden="true"><Icon name="sparkles" size={40}/></div>
                 <h2>Идея есть. Осталось оформить!</h2>
                 <p>Заполни форму и нажми «Собрать карусель». Предпросмотр появится здесь.</p>
               </div>
@@ -1643,7 +1632,7 @@ export default function App() {
                     }}>
                     <button type="button" className="filmstrip-add" title="Добавить слайд здесь"
                       aria-label={"Добавить слайд перед " + (index+1)}
-                      disabled={slides.length>=30} onClick={()=>addEditorSlide(index)}>＋</button>
+                      disabled={slides.length>=30} onClick={()=>addEditorSlide(index)}><Icon name="plus" size={17}/></button>
                   </div>}
                   <div className={"mini-slide-shell" + (index===active ? " active":"")}
                     draggable={index>0 && index<slides.length-1}
@@ -1671,12 +1660,12 @@ export default function App() {
                       <button type="button" disabled={slides.length>=30}
                         onClick={()=>duplicateEditorSlide(slide.id)} title="Дублировать слайд"
                         aria-label={"Дублировать слайд "+(index+1)}>
-                        <ProjectGlyph kind="duplicate"/>
+                        <Icon name="copy" size={15}/>
                       </button>
                       {index>0 && index<slides.length-1 &&
                         <button type="button" onClick={()=>removeEditorSlide(slide.id)}
                           title="Удалить слайд" aria-label={"Удалить слайд "+(index+1)}>
-                          <ProjectGlyph kind="trash"/>
+                          <Icon name="trash" size={15}/>
                         </button>}
                     </div>
                   </div>

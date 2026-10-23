@@ -401,7 +401,7 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 .wizard-step:disabled { cursor: default; opacity: .43; }
 .wizard-message { width: min(780px, calc(100% - 40px)); margin: 15px auto 0; }
 .wizard-workspace { width: 100%; max-width: 1440px; margin: 0 auto; min-height: 0; }
-.wizard-workspace.phase-0, .wizard-workspace.phase-1 { display: block; flex: 0 0 auto; padding: clamp(20px, 4vw, 44px) 20px; }
+.wizard-workspace.phase-0, .wizard-workspace.phase-1, .wizard-workspace.phase-2 { display: block; flex: 0 0 auto; padding: clamp(20px, 4vw, 44px) 20px; }
 .wizard-form { width: min(760px, 100%); margin: 0 auto; padding: clamp(23px, 4vw, 48px); border: 1px solid #e6d9cc; border-radius: 23px; box-shadow: 0 16px 50px #65513b0a; }
 .wizard-heading { margin-bottom: 26px; }
 .wizard-heading h1 { margin: 12px 0 10px; color: #50382e; font-family: Georgia, serif; font-size: clamp(30px, 4vw, 45px); font-weight: 500; letter-spacing: -1.2px; }
@@ -415,15 +415,15 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 .wizard-next { margin-top: 14px; min-height: 50px; }
 .wizard-form-actions { display: flex; gap: 11px; justify-content: space-between; margin-top: 25px; }
 .wizard-form-actions .btn { min-height: 50px; padding: 12px 18px; }
-.wizard-workspace.phase-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(285px, 335px); flex: 1; }
-.wizard-workspace.phase-2 .preview-area { border-right: 1px solid #e4d6c8; }
-.wizard-workspace.phase-2 .inspector { border-left: none; }
-.wizard-workspace.phase-2 .stage { min-height: 360px; }
-.wizard-workspace.phase-2 .preview-canvas { max-height: min(61vh, 690px); }
+.wizard-workspace.phase-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(285px, 335px); flex: 1; }
+.wizard-workspace.phase-3 .preview-area { border-right: 1px solid #e4d6c8; }
+.wizard-workspace.phase-3 .inspector { border-left: none; }
+.wizard-workspace.phase-3 .stage { min-height: 360px; }
+.wizard-workspace.phase-3 .preview-canvas { max-height: min(61vh, 690px); }
 
 @media (max-width: 1000px) {
   .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wizard-workspace.phase-2 { grid-template-columns: minmax(0, 1fr) 280px; }
+  .wizard-workspace.phase-3 { grid-template-columns: minmax(0, 1fr) 280px; }
 }
 @media (max-width: 740px) {
   .projects-intro { padding: 33px 25px; }
@@ -437,12 +437,12 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .wizard-step { gap: 5px; padding: 6px; }
   .wizard-step strong { font-size: 11px; }
   .wizard-step span { width: 25px; height: 25px; }
-  .wizard-workspace.phase-0, .wizard-workspace.phase-1 { padding: 20px 12px; }
+  .wizard-workspace.phase-0, .wizard-workspace.phase-1, .wizard-workspace.phase-2 { padding: 20px 12px; }
   .wizard-form { padding: 25px 20px; }
   .wizard-form .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wizard-workspace.phase-2 { display: flex; flex-direction: column; }
-  .wizard-workspace.phase-2 .preview-area { border-right: none; }
-  .wizard-workspace.phase-2 .inspector { border-top: 1px solid var(--stroke); }
+  .wizard-workspace.phase-3 { display: flex; flex-direction: column; }
+  .wizard-workspace.phase-3 .preview-area { border-right: none; }
+  .wizard-workspace.phase-3 .inspector { border-top: 1px solid var(--stroke); }
 }
 @media (max-width: 440px) {
   .projects-page { padding: 22px 14px 45px; }
@@ -863,7 +863,7 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 
 
 /* Card-first creation. The card list is one editorial sequence, not stacked forms. */
-.wizard-workspace.phase-0 .wizard-form:has(.composer-stack) {
+.wizard-workspace.phase-1 .wizard-form:has(.composer-stack) {
   width: min(880px, 100%);
 }
 .composer-intro {
@@ -1031,10 +1031,10 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 }
 
 /* The actual slide is now the editor. No duplicated inspector column. */
-.wizard-workspace.phase-2.editor-wide {
+.wizard-workspace.phase-3.editor-wide {
   display:grid;grid-template-columns:minmax(0,1fr);max-width:1180px;
 }
-.wizard-workspace.phase-2.editor-wide .preview-area {width:100%;border-right:1px solid #e4d6c8}
+.wizard-workspace.phase-3.editor-wide .preview-area {width:100%;border-right:1px solid #e4d6c8}
 .preview-surface {container-type:inline-size}
 .inline-slide-textarea {
   position:absolute;z-index:7;display:block;box-sizing:border-box;
@@ -1052,11 +1052,11 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   width:fit-content;max-width:100%;
 }
 .slide-actions-bar .btn {min-height:35px;padding:8px 11px;font-size:11px}
-.wizard-workspace.phase-2.editor-wide .stage {min-height:360px}
-.wizard-workspace.phase-2.editor-wide .preview-surface {max-width:calc(100% - var(--canvas-nav-room,114px))}
+.wizard-workspace.phase-3.editor-wide .stage {min-height:360px}
+.wizard-workspace.phase-3.editor-wide .preview-surface {max-width:calc(100% - var(--canvas-nav-room,114px))}
 @media (max-width:740px) {
-  .wizard-workspace.phase-2.editor-wide {display:flex;flex-direction:column}
-  .wizard-workspace.phase-2.editor-wide .preview-area {width:100%}
+  .wizard-workspace.phase-3.editor-wide {display:flex;flex-direction:column}
+  .wizard-workspace.phase-3.editor-wide .preview-area {width:100%}
   .slide-actions-bar {padding:6px;gap:5px}
   .slide-actions-bar .btn {padding:7px 9px}
   .composer-card-heading {flex-wrap:wrap}
@@ -1313,4 +1313,29 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .projects-section-title .projects-backup-actions { width: 100%; flex-wrap: wrap; }
   .projects-section-title .projects-backup-actions .btn { flex: 1; justify-content: center; }
   .projects-section-title .projects-backup-actions small { display: none; }
+}
+
+
+/* Four-step creation: generous structure chooser; detail editor on step two. */
+.wizard-workspace.phase-0 .composer-preset-section--choice {
+  padding: 4px 0; margin: 0; border: 0; background: transparent;
+}
+.wizard-workspace.phase-0 .composer-preset-section--choice h3 {
+  margin: 0 0 16px; color: #6b5344; font-size: 14px;
+}
+.wizard-workspace.phase-0 .composer-preset-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+}
+.wizard-workspace.phase-0 .composer-preset-button {
+  min-height: 138px; padding: 23px;
+  justify-content: center; gap: 11px;
+  border-radius: 16px; background: #fff9f1;
+}
+.wizard-workspace.phase-0 .composer-preset-button strong {
+  font-size: 17px; font-family: Georgia,serif;
+}
+.wizard-workspace.phase-0 .composer-preset-button small { font-size: 12px; line-height: 1.5; }
+@media (max-width: 540px) {
+  .wizard-workspace.phase-0 .composer-preset-grid { grid-template-columns: 1fr; }
+  .wizard-workspace.phase-0 .composer-preset-button { min-height: 105px; }
 }

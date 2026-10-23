@@ -10,7 +10,7 @@ from .models import GenerateRequest, GenerateResponse
 from .accounts_api import router as accounts_router
 from .ai_api import router as ai_router
 from .database import accounts_enabled
-from .account_security import smtp_ready, production_auth_ready
+from .account_security import email_ready, production_auth_ready
 
 IS_PRODUCTION = os.getenv("CARUSEL_ENV") == "production"
 
@@ -46,7 +46,7 @@ def features() -> dict[str, bool]:
     return {"accounts_enabled": (
         accounts_enabled()
         and bool(os.getenv("CARUSEL_DATABASE_URL"))
-        and smtp_ready()
+        and email_ready()
         and production_auth_ready()
     )}
 

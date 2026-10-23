@@ -66,3 +66,13 @@ test("oversized and empty backups are rejected", () => {
   assert.throws(() => createProjectBackup([]),/от 1 до 40/);
   assert.throws(() => parseProjectBackup("x".repeat(MAX_BACKUP_BYTES+1),[]),/слишком большой/);
 });
+
+test("import rejects duplicated slide IDs instead of creating colliding React keys", () => {
+  const bad = createProject();
+  bad.draft.ideaSlides = [
+    {id:"same",order:1,role:"cover",eyebrow:"",title:"One",body:""},
+    {id:"same",order:2,role:"closing",eyebrow:"",title:"Two",body:""}
+  ];
+  const file = createProjectBackup([bad]);
+  assert.throws(() => parseProjectBackup(file,[]),/повреждённый/);
+});

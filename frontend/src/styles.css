@@ -995,6 +995,41 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .composer-add-icon, .composer-fields input, .composer-fields textarea { transition: none; }
 }
 
+/* Editorial starter structures and card reordering. */
+.composer-preset-section {
+  margin: 0 0 20px; padding: 16px; border: 1px solid #e7d8c9;
+  border-radius: 14px; background: #fcf6ee;
+}
+.composer-preset-section h3 { margin: 0 0 6px; color: #604637; font-size: 14px; }
+.composer-preset-section p {
+  margin: 0 0 13px; color: #987d6a; font-size: 12px; line-height: 1.5;
+}
+.composer-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px; }
+.composer-preset-button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
+  padding: 13px 11px; min-width: 0; border: 1px solid #e3d0bf;
+  border-radius: 11px; background: #fffcf7; color: #644a3c;
+  cursor: pointer; text-align: left;
+}
+.composer-preset-button strong { font-size: 12px; }
+.composer-preset-button small { font-size: 10px; line-height: 1.4; color: #927867; }
+.composer-preset-button:hover:not(:disabled) { border-color: #ad8063; background: #f5e8db; }
+.composer-preset-button:disabled { opacity: .5; cursor: not-allowed; }
+.composer-preset-hint { display: block; margin-top: 10px; font-size: 10px; color: #907869; line-height: 1.45; }
+.composer-move-controls { display: flex; gap: 3px; }
+.composer-move-controls button {
+  border: 1px solid #e4d5c6; border-radius: 7px; background: #fffaf5;
+  min-width: 30px; min-height: 30px; color: #725646; cursor: pointer;
+  font-size: 15px; line-height: 1;
+}
+.composer-move-controls button:hover:not(:disabled) { background: #ede0d2; }
+.composer-move-controls button:disabled { opacity: .35; cursor: not-allowed; }
+@media (max-width: 600px) {
+  .composer-preset-grid { grid-template-columns: 1fr; }
+  .composer-preset-button { padding: 11px 12px; }
+  .composer-card-actions { flex-wrap: wrap; }
+}
+
 /* The actual slide is now the editor. No duplicated inspector column. */
 .wizard-workspace.phase-2.editor-wide {
   display:grid;grid-template-columns:minmax(0,1fr);max-width:1180px;

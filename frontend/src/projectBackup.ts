@@ -16,6 +16,15 @@ function objectValue(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function uniqueValidSlideIds(items: unknown[]): boolean {
+  if (items.length > 30) return false;
+  const ids = items.map(item =>
+    objectValue(item) && typeof item.id === "string" && item.id.trim()
+      ? item.id : null);
+  return ids.every((id): id is string => id !== null) &&
+    new Set(ids).size === ids.length;
+}
+
 /** Portable offline project backup. Never contains cookies, passwords or session data. */
 export function createProjectBackup(projects: LocalProject[]): string {
   if (!projects.length || projects.length > MAX_PROJECTS) {
@@ -66,7 +75,9 @@ export function parseProjectBackup(
   return parsed.projects.map((entry: unknown) => {
     if (!objectValue(entry) || !objectValue(entry.draft) ||
         typeof entry.draft.topic !== "string" ||
-        !Array.isArray(entry.draft.slides) || !Array.isArray(entry.draft.ideaSlides)) {
+        !Array.isArray(entry.draft.slides) || !Array.isArray(entry.draft.ideaSlides) ||
+        !uniqueValidSlideIds(entry.draft.slides) ||
+        !uniqueValidSlideIds(entry.draft.ideaSlides)) {
       throw new Error("В файле есть повреждённый проект. Ничего не импортировано.");
     }
     const source: LocalProject = {

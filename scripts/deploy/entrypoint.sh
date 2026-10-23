@@ -8,13 +8,20 @@ if [ "${CARUSEL_MIGRATE_ON_START:-0}" = "1" ]; then
     echo "Refusing automatic migrations outside explicit staging mode" >&2
     exit 1
   fi
-  if [ -z "${CARUSEL_DATABASE_URL:-}" ]; then
-    echo "CARUSEL_DATABASE_URL is required for staging migrations" >&2
+  if [ -z "${CARUSEL_DATABASE_URL:-}" ] || [ -z "${CARUSEL_MIGRATION_DATABASE_URL:-}" ]; then
+    echo "Both CARUSEL_DATABASE_URL and CARUSEL_MIGRATION_DATABASE_URL are required" >&2
     exit 1
   fi
-  echo "Running explicit staging Alembic upgrade..."
+  case "${CARUSEL_MIGRATION_DATABASE_URL}" in
+    postgresql+psycopg://*) ;;
+    *) echo "Direct migration URL must use postgresql+psycopg://..." >&2; exit 1 ;;
+  esac
+  case "${CARUSEL_MIGRATION_DATABASE_URL}" in
+    *-pooler.*) echo "Refusing pooled URL for Alembic migrations" >&2; exit 1 ;;
+  esac
+  echo "Running explicit staging Alembic upgrade using direct connection..."
   cd /app/backend
-  python -m app.db_setup
+  CARUSEL_DATABASE_URL="${CARUSEL_MIGRATION_DATABASE_URL}" python -m app.db_setup
   cd /app
 fi
 

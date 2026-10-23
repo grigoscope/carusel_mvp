@@ -303,6 +303,38 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   padding: 10px 5px; border: 0; background: transparent; color: #795743;
   font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
+.projects-controls {
+  display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center;
+  justify-content: space-between; margin-top: 15px;
+}
+.projects-search .projects-favorites-filter,
+.projects-search .projects-sort-label {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0; font-size: 12px; font-weight: 600; color: #795b49;
+}
+.projects-favorites-filter input { width: 16px; height: 16px; accent-color: #966b50; }
+.projects-sort-label select {
+  min-height: 36px; padding: 5px 9px; border: 1px solid #deccbb;
+  border-radius: 9px; background: #fffcf8; color: #513c31; font-size: 12px;
+}
+.project-rename-form {
+  margin: 10px 17px 4px; padding: 12px;
+  border: 1px solid #e5d5c5; border-radius: 11px; background: #fffefb;
+}
+.project-rename-form label { display: block; font-size: 11px; font-weight: 700; margin-bottom: 6px; }
+.project-rename-form input {
+  width: 100%; min-height: 38px; padding: 8px 10px;
+  border: 1px solid #d8c3b0; border-radius: 9px; background: #fff;
+  color: #50392f; font-size: 12px;
+}
+.project-rename-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.project-rename-buttons .btn { min-height: 34px; padding: 6px 10px; font-size: 11px; }
+.project-actions { gap: 10px 16px; }
+.project-actions .project-favorite[aria-pressed="true"] { color: #99682c; font-weight: 700; }
+@media (max-width: 440px) {
+  .projects-controls { align-items: flex-start; flex-direction: column; }
+}
+
 .projects-no-matches {
   padding: 36px 20px; border: 1px dashed #d8c3b0; border-radius: 16px;
   background: #fffaf4; text-align: center; color: #82695b;

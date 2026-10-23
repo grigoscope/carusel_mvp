@@ -7,7 +7,7 @@ const PREMIUM_PRICES = {
 } as const;
 
 export function premiumQuote(currency: BillingCurrency, period: BillingPeriod) {
-  const catalog = FIXED_PREVIEW_PRICES[currency];
+  const catalog = PREMIUM_PRICES[currency];
   const amount = catalog[period];
   const perMonth = period === "yearly" ? amount / 12 : amount;
   const savingsPercent = Math.round(100 * (1 - catalog.yearly / (catalog.monthly * 12)));

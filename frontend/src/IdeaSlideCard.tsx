@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { canvasDimensions, drawSlide } from "./canvas";
 import type { Platform, Slide, ThemeName } from "./types";
@@ -46,9 +47,9 @@ export function IdeaSlideCard({
         {slide.role === "content" && <div className="composer-move-controls" role="group"
           aria-label={"Изменить порядок: "+label}>
           <button type="button" disabled={!onMoveUp} onClick={onMoveUp}
-            aria-label={"Поднять "+label+" выше"} title="Переместить вверх">↑</button>
+            aria-label={"Поднять "+label+" выше"} title="Переместить вверх"><Icon name="chevron-up" size={15}/></button>
           <button type="button" disabled={!onMoveDown} onClick={onMoveDown}
-            aria-label={"Опустить "+label+" ниже"} title="Переместить вниз">↓</button>
+            aria-label={"Опустить "+label+" ниже"} title="Переместить вниз"><Icon name="chevron-down" size={15}/></button>
         </div>}
         {onDelete && <button type="button" className="composer-remove" onClick={onDelete}
           aria-label={"Удалить "+label}>Удалить</button>}

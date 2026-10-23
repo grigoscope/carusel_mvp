@@ -489,6 +489,7 @@ def test_resend_delivery_over_https_can_verify_account(client, monkeypatch):
     assert request.get_method() == "POST"
     assert timeout == 12
     assert request.get_header("Authorization") == "Bearer re_test-account-send-123456"
+    assert request.get_header("User-agent") == "SwipeLab/1.0 (+https://swipelab.site)"
     payload = json.loads(request.data)
     assert payload["from"] == "SwipeLab <verify@example.test>"
     assert payload["to"] == ["resend@example.test"]

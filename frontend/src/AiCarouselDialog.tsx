@@ -24,7 +24,7 @@ interface Props {
 /** Browser speech only for transcription; audio waveform comes from local WebAudio. */
 export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Props) {
   const dialogRef=useRef<HTMLDialogElement>(null);
-  const orbRef=useRef<HTMLButtonElement>(null);
+  const stageRef=useRef<HTMLDivElement>(null);
   const recognitionRef=useRef<BrowserSpeech|null>(null);
   const streamRef=useRef<MediaStream|null>(null);
   const contextRef=useRef<AudioContext|null>(null);
@@ -48,7 +48,11 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
     const context=contextRef.current;
     contextRef.current=null;
     if(context)void context.close().catch(()=>{});
-    orbRef.current?.style.setProperty("--voice-level","0");
+    stageRef.current?.style.setProperty("--voice-level","0");
+    stageRef.current?.style.setProperty("--halo-outer-scale","1.15");
+    stageRef.current?.style.setProperty("--halo-inner-scale","1");
+    stageRef.current?.style.setProperty("--orb-scale","1");
+    stageRef.current?.style.setProperty("--voice-glow","14px");
   }
   function stopRecording():void {
     const recognition=recognitionRef.current;
@@ -104,7 +108,14 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
       const draw=()=>{
         analyser.getByteTimeDomainData(buffer);
         smoothed=smoothed*.72+voiceIntensity(buffer)*.28;
-        orbRef.current?.style.setProperty("--voice-level",smoothed.toFixed(3));
+        const stage=stageRef.current;
+        if(stage){
+          stage.style.setProperty("--voice-level",smoothed.toFixed(3));
+          stage.style.setProperty("--halo-outer-scale",(1.15+smoothed*.85).toFixed(3));
+          stage.style.setProperty("--halo-inner-scale",(1+smoothed*.43).toFixed(3));
+          stage.style.setProperty("--orb-scale",(1+smoothed*.12).toFixed(3));
+          stage.style.setProperty("--voice-glow",Math.round(14+smoothed*40)+"px");
+        }
         frameRef.current=requestAnimationFrame(draw);
       };
       draw();
@@ -165,10 +176,10 @@ export function AiCarouselDialog({open,premium,onClose,onPremium,onGenerate}:Pro
       </div>
       <h2 id="ai-dialog-title">Расскажи свою идею</h2>
       <p className="ai-dialog-lead">Нажми на микрофон и надиктуй будущую карусель.</p>
-      <div className={"ai-voice-stage"+(recording?" is-recording":"")}>
+      <div ref={stageRef} className={"ai-voice-stage"+(recording?" is-recording":"")}>
         <div className="ai-voice-halo ai-voice-halo--outer" aria-hidden="true"/>
         <div className="ai-voice-halo ai-voice-halo--inner" aria-hidden="true"/>
-        <button ref={orbRef} className="ai-voice-orb" type="button"
+        <button className="ai-voice-orb" type="button"
           onClick={()=>{if(recording)stopRecording();else void startRecording();}}
           disabled={busy} aria-label={recording?"Остановить диктовку":"Начать диктовку"}
           aria-pressed={recording} title={recording?"Завершить запись":"Начать запись"}>

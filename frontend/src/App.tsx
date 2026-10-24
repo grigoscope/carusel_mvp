@@ -14,10 +14,11 @@ import { AccountUnavailableDialog } from "./AccountUnavailableDialog";
 import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
-  listCloudProjects, getCloudProject, storeCloudProject, generatePremiumCarousel,
+  listCloudProjects, getCloudProject, storeCloudProject, updateCloudProject, deleteCloudProject, generatePremiumCarousel,
   type Account
 } from "./accountApi";
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
+import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
@@ -27,9 +28,9 @@ import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
 import { applyComposerPreset, composerPresets, moveIdeaCardToGap, targetDropGap, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
-import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
+import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
-import { shouldKeepNewProject, type PendingProjectAction } from "./projectLifecycle";
+import type { PendingProjectAction } from "./projectLifecycle";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2 | 3;
@@ -46,7 +47,16 @@ function downloadBlob(blob: Blob, filename: string): void {
 }
 
 export default function App() {
-  const [projects, setProjects] = useState<LocalProject[]>(readProjects);
+  // Cloud is authoritative. Browser storage is read only for explicit one-time legacy migration.
+  const [projects, setProjects] = useState<LocalProject[]>([]);
+  const [legacyProjects, setLegacyProjects] = useState<LocalProject[]>(readProjects);
+  const [cloudLoaded, setCloudLoaded] = useState(false);
+  const [cloudLoadError, setCloudLoadError] = useState("");
+  const [saveState, setSaveState] = useState<CloudSaveState>("saved");
+  const [saveFailure, setSaveFailure] = useState("");
+  const cloudQueueRef = useRef<CloudWriteQueue | null>(null);
+  const lastQueuedDraftsRef = useRef(new Map<string, string>());
+  const currentAccountIdRef = useRef<string | null>(null);
   const [projectSearch, setProjectSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
@@ -70,7 +80,6 @@ export default function App() {
   currentDraftRef.current = draft;
   const currentProjectIdRef = useRef(projectId);
   currentProjectIdRef.current = projectId;
-  const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const draggingSlideRef = useRef<string | null>(null);
   const draggingIdeaRef = useRef<string | null>(null);
@@ -88,7 +97,6 @@ export default function App() {
   const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
   const [pendingProjectAction, setPendingProjectAction] = useState<PendingProjectAction | null>(null);
-  const pendingNewProjectRef = useRef<LocalProject | null>(null);
   const [emailVerificationError, setEmailVerificationError] = useState("");
   const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
   // Prevent replaying one-time verification during React StrictMode effect replays.

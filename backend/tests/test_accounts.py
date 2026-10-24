@@ -765,6 +765,11 @@ def test_cloud_revision_guards_stale_editor_writes_and_deletes(client):
     revision = first.json()["revision"]
     assert len(revision) == 64
 
+    unguarded = client.put(path, headers=csrf(client),
+                          json={"draft": {"topic": "Unsafe overwrite", "slides": []}})
+    assert unguarded.status_code == 428
+    assert client.get(path).json()["draft"]["topic"] == "Original"
+
     second = client.put(path, headers={**csrf(client), "If-Match": revision},
                         json={"draft": {"topic": "Latest from tab A", "slides": []}})
     assert second.status_code == 200

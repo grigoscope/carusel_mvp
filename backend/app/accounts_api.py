@@ -1,5 +1,7 @@
 """Opt-in account endpoints; the existing anonymous generator stays unchanged."""
 import uuid
+import hashlib
+import json
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select, func, delete
 from sqlalchemy.exc import IntegrityError
@@ -24,8 +26,16 @@ def _project_view(project: StoredProject) -> ProjectView:
     return ProjectView(id=project.id, topic=project.topic,
                        created_at=project.created_at, updated_at=project.updated_at)
 
+def _project_revision(draft: dict) -> str:
+    """Stable content hash for optimistic concurrency without a schema migration."""
+    encoded = json.dumps(draft, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _project_detail(project: StoredProject) -> ProjectDetail:
-    return ProjectDetail(**_project_view(project).model_dump(), draft=project.draft)
+    return ProjectDetail(**_project_view(project).model_dump(), draft=project.draft,
+                         revision=_project_revision(project.draft))
 
 def _set_session_cookies(response: Response, raw: str, csrf: str) -> None:
     import os
@@ -204,13 +214,20 @@ def save_project(project_id: str, data: ProjectPayload, request: Request,
     account, session = require_session(request, db)
     enforce_mutation_security(request, session)
     identifier = _parse_project_id(project_id)
-    project = db.get(StoredProject, identifier)
+    # Lock the current row while comparing the caller's revision, so concurrent
+    # saves from different browsers cannot both pass the same precondition.
+    project = db.scalar(select(StoredProject).where(StoredProject.id == identifier).with_for_update())
     if project is not None and project.account_id != account.id:
         raise HTTPException(status_code=404, detail="Проект не найден")
     # A manual backup is create-only. Another device may upload the same ID
     # after the initial list call; never overwrite it on that race.
     if project is not None and request.headers.get("if-none-match") == "*":
         raise HTTPException(status_code=412, detail="Копия проекта уже существует")
+    expected = request.headers.get("if-match")
+    if project is not None and expected is not None and expected != _project_revision(project.draft):
+        raise HTTPException(status_code=412, detail="Проект изменён на другом устройстве")
+    if project is None and expected is not None:
+        raise HTTPException(status_code=412, detail="Облачная копия больше не существует")
     now = utc_timestamp()
     topic = data.draft.get("topic", "")
     if not isinstance(topic, str):
@@ -235,5 +252,8 @@ def remove_project(project_id: str, request: Request, db: Session = Depends(get_
     account, session = require_session(request, db)
     enforce_mutation_security(request, session)
     project = _owned_project(db, project_id, account.id)
+    if_match = request.headers.get("if-match")
+    if if_match is not None and if_match != _project_revision(project.draft):
+        raise HTTPException(status_code=412, detail="Проект изменён на другом устройстве")
     db.delete(project)
     db.commit()

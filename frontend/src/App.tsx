@@ -490,9 +490,10 @@ export default function App() {
       ideaSlides:slides,slides,compositionMode:"cards"
     };
     const updated={...project,draft:nextDraft};
-    const next=[updated,...snapshot];
-    if(!persistProjects(next))throw new Error("Недостаточно места в браузере. Ничего не сохранено.");
-    setProjects(next);
+    const remote = await storeCloudProject(updated.id, updated.draft);
+    cloudQueue.register(updated.id, remote.revision);
+    lastQueuedDraftsRef.current.set(updated.id, JSON.stringify(updated.draft));
+    setProjects([updated, ...currentProjectsRef.current]);
     resetDraft(nextDraft);
     setProjectId(updated.id);
     setStep(1);
@@ -505,27 +506,31 @@ export default function App() {
 
   function createNewProject(): void {
     if(!requireProjectAccount({kind:"new"}))return;
-    startNewProject();
+    void startNewProject();
   }
 
-  function startNewProject():void {
-    if (projects.length >= 40) {
-      setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
+  async function startNewProject(): Promise<void> {
+    if (!account || !cloudLoaded) { setAccountDialogOpen(true); return; }
+    if (currentProjectsRef.current.length >= 40) {
+      setError("Лимит облачных проектов — 40. Удали ненужные перед созданием нового.");
       return;
     }
     try {
       const project = createProject();
-      pendingNewProjectRef.current = project;
-      // Deliberately don't put this blank draft into projects/localStorage.
+      // A project only appears in the UI after Neon has acknowledged it.
+      const remote = await storeCloudProject(project.id, project.draft);
+      cloudQueue.register(project.id, remote.revision);
+      lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
+      setProjects(previous => [project, ...previous]);
       setProjectId(project.id);
       resetDraft(project.draft);
       setActive(0);
       setStep(0);
       setError("");
-      setNotice("");
+      setNotice("Новый проект создан в облаке.");
       closeExportMenu();
-    } catch {
-      setError("Не удалось создать проект. Попробуй ещё раз.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось создать облачный проект.");
     }
   }
 
@@ -541,45 +546,37 @@ export default function App() {
   }
 
   async function importProjectBackupFile(file: File): Promise<void> {
-    if(!account){setAccountDialogOpen(true);return;}
+    if (!account || !cloudLoaded) { setAccountDialogOpen(true); return; }
     if (backupImportBusy) return;
     setBackupImportBusy(true);
-    const snapshot = currentProjectsRef.current;
+    let created = 0;
     try {
-      if (file.size > MAX_BACKUP_BYTES) throw new Error("Размер файла не должен превышать 25 МБ.");
+      await cloudQueue.flush();
+      if (file.size > MAX_BACKUP_BYTES) throw new Error("Файл слишком большой (лимит 25 МБ).");
       const content = await file.text();
-      const incoming = parseProjectBackup(content, snapshot);
-      if (snapshot !== currentProjectsRef.current) {
-        throw new Error("За время чтения файла проекты изменились. Попробуй импорт ещё раз.");
+      const incoming = parseProjectBackup(content, currentProjectsRef.current);
+      for (const project of incoming) {
+        const remote = await storeCloudProject(project.id, project.draft);
+        cloudQueue.register(project.id, remote.revision);
+        lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
+        setProjects(previous => [project, ...previous]);
+        created++;
       }
-      const merged = [...incoming, ...snapshot];
-      if (!persistProjects(merged)) {
-        throw new Error("Недостаточно места в браузере. Старые проекты не затронуты.");
-      }
-      setProjects(merged);
       setProjectSearch("");
       setFavoriteOnly(false);
-      setStorageWarning(false);
       setError("");
-      setNotice("Восстановлено проектов: " + incoming.length + ". Исходные проекты не изменены.");
+      setNotice("Импортировано в облако: " + created + ". Старые проекты не перезаписаны.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Не удалось импортировать проекты.");
+      setError((cause instanceof Error ? cause.message : "Не удалось импортировать проекты.") +
+        (created ? " При этом " + created + " проектов уже сохранены в облаке." : ""));
     } finally {
       setBackupImportBusy(false);
     }
   }
 
   function updateSavedProject(updated: LocalProject, noticeMessage: string): void {
-    const next = projects.map(item => item.id === updated.id ? updated : item);
-    if (!persistProjects(next)) {
-      setStorageWarning(true);
-      setError("Не удалось сохранить изменения: не хватает места в браузере.");
-      return;
-    }
-    setProjects(next);
-    setStorageWarning(false);
-    setError("");
-    setNotice(noticeMessage);
+    setProjects(previous => previous.map(project => project.id === updated.id ? updated : project));
+    setNotice(noticeMessage + " Сохраняем в облако…");
     setEditingProjectId(null);
   }
 
@@ -598,34 +595,29 @@ export default function App() {
       favorite ? "Добавлено в избранное." : "Удалено из избранного.");
   }
 
-  function duplicateProject(project: LocalProject): void {
-    if(!requireProjectAccount({kind:"duplicate",id:project.id}))return;
-    if (projects.length >= 40) {
-      setError("Лимит локальных проектов — 40. Удали ненужные перед копированием.");
+  async function duplicateProject(project: LocalProject): Promise<void> {
+    if (!requireProjectAccount({kind: "duplicate", id: project.id})) return;
+    if (currentProjectsRef.current.length >= 40) {
+      setError("Лимит — 40 облачных проектов.");
       return;
     }
     try {
+      await cloudQueue.flush();
       const duplicate = duplicateLocalProject(project);
-      const updated = [duplicate, ...projects];
-      // Save first: QuotaExceededError must not leave a phantom copy in UI.
-      if (!persistProjects(updated)) {
-        setStorageWarning(true);
-        setError("Не хватает места в браузере для копии. Исходный проект сохранён.");
-        return;
-      }
-      setProjects(updated);
-      setStorageWarning(false);
+      const saved = await storeCloudProject(duplicate.id, duplicate.draft);
+      cloudQueue.register(duplicate.id, saved.revision);
+      lastQueuedDraftsRef.current.set(duplicate.id, JSON.stringify(duplicate.draft));
+      setProjects(previous => [duplicate, ...previous]);
       setProjectSearch("");
       setError("");
-      setNotice("Копия проекта создана. Оригинал не изменён.");
-    } catch {
-      setError("Не удалось скопировать проект. Исходный проект сохранён.");
+      setNotice("Копия создана в облаке. Оригинал не изменён.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось скопировать проект.");
     }
   }
 
   function openProject(project: LocalProject): void {
     if(!requireProjectAccount({kind:"open",id:project.id}))return;
-    pendingNewProjectRef.current=null;
     resetDraft(project.draft);
     setProjectId(project.id);
     setActive(0);
@@ -635,26 +627,30 @@ export default function App() {
     closeExportMenu();
   }
 
-  function deleteProject(project: LocalProject): void {
-    if (!window.confirm("Удалить проект «" + projectDisplayName(project) +
+  async function deleteProject(project: LocalProject): Promise<void> {
+    if (!window.confirm("Удалить облачный проект «" + projectDisplayName(project) +
       "»? Это действие нельзя отменить.")) return;
-    const updated = projects.filter(item => item.id !== project.id);
-    if (!persistProjects(updated)) {
-      setStorageWarning(true);
-      setError("Не удалось сохранить удаление. Попробуй ещё раз.");
-      return;
-    }
-    setProjects(updated);
-    setStorageWarning(false);
-    if (projectId === project.id) {
-      setProjectId(null);
-      resetDraft(emptyDraft());
-      setStep(0);
+    try {
+      await cloudQueue.flush();
+      const version = cloudQueue.revision(project.id);
+      if (!version) throw new Error("Неизвестна актуальная версия проекта.");
+      await deleteCloudProject(project.id, version);
+      cloudQueue.remove(project.id);
+      lastQueuedDraftsRef.current.delete(project.id);
+      setProjects(previous => previous.filter(item => item.id !== project.id));
+      if (projectId === project.id) {
+        setProjectId(null);
+        resetDraft(emptyDraft());
+        setStep(0);
+      }
+      setError("");
+      setNotice("Проект удалён из облака.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось удалить проект.");
     }
   }
 
   function backToDashboard(): void {
-    pendingNewProjectRef.current=null;
     setProjectId(null);
     resetDraft(emptyDraft());
     setStep(0);

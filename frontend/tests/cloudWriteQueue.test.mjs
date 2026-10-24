@@ -55,3 +55,14 @@ test("failed transient save can succeed on retry without losing text", async () 
   assert.equal(queue.revision("project"), B);
   assert.equal(queue.hasUnsaved(), false);
 });
+
+test("cloud-only workspace never writes editor changes to browser project storage", async () => {
+  const {readFileSync} = await import("node:fs");
+  const app = readFileSync("src/App.tsx", "utf8");
+  assert.doesNotMatch(app, /persistProjects\s*\(/);
+  assert.doesNotMatch(app, /localStorage\.(?:setItem|clear)\s*\(/);
+  assert.match(app, /useState<LocalProject\[\]>\(\[\]\)/);
+  assert.match(app, /setLegacyProjects/);
+  assert.match(app, /await storeCloudProject\(/);
+  assert.match(app, /cloudQueue\.enqueue\(/);
+});

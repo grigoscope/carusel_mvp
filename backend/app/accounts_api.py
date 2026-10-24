@@ -251,7 +251,10 @@ def save_project(project_id: str, data: ProjectPayload, request: Request,
 def remove_project(project_id: str, request: Request, db: Session = Depends(get_db)):
     account, session = require_session(request, db)
     enforce_mutation_security(request, session)
-    project = _owned_project(db, project_id, account.id)
+    identifier = _parse_project_id(project_id)
+    project = db.scalar(select(StoredProject).where(StoredProject.id == identifier).with_for_update())
+    if project is None or project.account_id != account.id:
+        raise HTTPException(status_code=404, detail="Проект не найден")
     if_match = request.headers.get("if-match")
     if if_match is not None and if_match != _project_revision(project.draft):
         raise HTTPException(status_code=412, detail="Проект изменён на другом устройстве")

@@ -354,69 +354,59 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [projectId, premiumOpen, canUndo, canRedo, undo, redo]);
 
-  /** Never remove or overwrite a browser project as a side effect of signing in. */
-  function localProjectsSnapshot(): LocalProject[] {
-    return projects.map(project => project.id === projectId
-      ? { ...project, draft } : project);
-  }
-
+  /** Legacy browser storage is read-only until the owner deliberately migrates it. */
   async function backupToAccount(): Promise<string> {
-    if (!account) throw new Error("Сначала войди в аккаунт.");
+    if (!account || !cloudLoaded) throw new Error("Войди в аккаунт и дождись загрузки облака.");
+    if (!legacyProjects.length) return "Старых проектов на устройстве нет.";
     const existing = await listCloudProjects();
-    const result = await backupNewProjects(localProjectsSnapshot(), existing,
+    const result = await backupNewProjects(legacyProjects, existing,
       (id, projectDraft) => storeCloudProject(id, projectDraft));
-    return result.copied
-      ? "В облако добавлено " + result.copied + " проектов. " +
-        (result.skipped ? "Пропущено: " + result.skipped + " (уже есть или достигнут лимит)." : "Локальные копии сохранены.")
-      : "Новых копий нет. Проекты с одинаковыми ID не перезаписываются.";
+    if (result.skipped === 0 && result.copied === legacyProjects.length) {
+      const checked = await listCloudProjects();
+      if (legacyProjects.every(project => checked.some(item => item.id === project.id))) {
+        // Only after ALL copies have reached Neon do we clear the old
+        // browser-only storage. A partial or failed migration leaves it intact.
+        localStorage.removeItem("swipelab_projects_v1");
+        localStorage.removeItem("carusel_draft_v1");
+        setLegacyProjects([]);
+      }
+    }
+    await reloadCloudWorkspace();
+    return result.skipped
+      ? "В облако добавлено " + result.copied + ". Старые копии оставлены в браузере: " +
+        result.skipped + " проектов не перенесены (дубликат ID или лимит)."
+      : "Все " + result.copied + " старых проектов сохранены в облаке.";
   }
 
   async function importFromAccount(onlyCloudId?: string): Promise<string> {
     if (!account) throw new Error("Сначала войди в аккаунт.");
-    const snapshotProjects = currentProjectsRef.current;
-    const snapshotDraft = currentDraftRef.current;
-    const snapshotProjectId = currentProjectIdRef.current;
-    const snapshot = localProjectsSnapshot();
-    const remote = await listCloudProjects();
-    const selected = onlyCloudId ? remote.filter(entry => entry.id === onlyCloudId) : remote;
-    if (onlyCloudId && selected.length === 0) {
-      throw new Error("Проект больше не найден в облаке. Обнови список.");
+    if (onlyCloudId) {
+      const target = currentProjectsRef.current.find(project => project.id === onlyCloudId);
+      if (!target) throw new Error("Проект ещё не загружен. Обнови облачный список.");
+      setAccountDialogOpen(false);
+      openProject(target);
+      return "Проект открыт из облака.";
     }
-    const result = await collectMissingCloudProjects(snapshot, selected, getCloudProject);
-    if (snapshotProjects !== currentProjectsRef.current ||
-        snapshotDraft !== currentDraftRef.current ||
-        snapshotProjectId !== currentProjectIdRef.current) {
-      throw new Error("За время загрузки проекты изменились. Ничего не перезаписано — повтори перенос.");
-    }
-    if (result.incoming.length === 0) {
-      return onlyCloudId
-        ? "Этот проект уже есть на устройстве или достигнут лимит в 40 проектов. Ничего не перезаписано."
-        : "Новых проектов нет. Совпадающие проекты не перезаписываются.";
-    }
-    const merged = [...snapshot, ...result.incoming];
-    if (!persistProjects(merged)) {
-      throw new Error("Недостаточно места в браузере. Существующие проекты не изменены.");
-    }
-    setProjects(merged);
-    return onlyCloudId
-      ? "Проект загружен на устройство. Все существующие проекты сохранены."
-      : "На устройство добавлено " + result.copied + " проектов. " +
-        (result.skipped ? "Пропущено: " + result.skipped + "." : "") +
-        " Все старые проекты сохранены.";
+    await reloadCloudWorkspace();
+    return "Список проектов обновлён из облака. Ничего не сохранялось в браузере.";
   }
 
   async function signOutOfAccount(): Promise<void> {
+    await cloudQueue.flush();
     await logoutAccount();
+    cloudQueue.reset();
+    lastQueuedDraftsRef.current.clear();
     setAccount(null);
+    setProjects([]);
+    setCloudLoaded(false);
     setResumePremiumAfterLogin(false);
-    pendingNewProjectRef.current=null;
     backToDashboard();
   }
 
   // Replay exactly the requested action after a successful login or email
   // verification. Closing the auth dialog cancels the pending action.
   useEffect(()=>{
-    if(!account || !pendingProjectAction)return;
+    if(!account || !cloudLoaded || !pendingProjectAction)return;
     const action=pendingProjectAction;
     setPendingProjectAction(null);
     setAccountDialogOpen(false);
@@ -428,7 +418,7 @@ export default function App() {
     if(!target)return;
     if(action.kind==="open")openProject(target);
     if(action.kind==="duplicate")duplicateProject(target);
-  },[account,pendingProjectAction]);
+  },[account,cloudLoaded,pendingProjectAction]);
 
   useEffect(()=>{
     if(!account || !resumePremiumAfterLogin)return;
@@ -444,7 +434,11 @@ export default function App() {
   }
 
   function requireProjectAccount(action:PendingProjectAction):boolean {
-    if(account)return true;
+    if (account && cloudLoaded) return true;
+    if (account) {
+      setError("Дождись загрузки проектов из облака.");
+      return false;
+    }
     setPendingProjectAction(action);
     setAccountDialogOpen(true);
     return false;

@@ -34,6 +34,35 @@ export async function backupNewProjects(
   return { copied, skipped, available };
 }
 
+/** Refuse incomplete/malformed cloud data instead of restoring an empty or partial project.
+ * Older outline drafts may omit ideaSlides; cards-based drafts must have them.
+ */
+function validCloudDraft(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const draft = value as Record<string, unknown>;
+  if (typeof draft.topic !== "string" || !Array.isArray(draft.slides)) return false;
+  if (draft.ideaSlides !== undefined && !Array.isArray(draft.ideaSlides)) return false;
+  if (draft.compositionMode === "cards" &&
+      (!Array.isArray(draft.ideaSlides) || draft.ideaSlides.length < 2)) return false;
+
+  const validSlides = (items: unknown[]): boolean => {
+    if (items.length > 30) return false;
+    const ids = new Set<string>();
+    for (const item of items) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const slide = item as Record<string, unknown>;
+      if (typeof slide.id !== "string" || !slide.id.trim() || ids.has(slide.id) ||
+          typeof slide.title !== "string" || typeof slide.body !== "string" ||
+          typeof slide.eyebrow !== "string") return false;
+      ids.add(slide.id);
+    }
+    return true;
+  };
+
+  return validSlides(draft.slides) &&
+    (!Array.isArray(draft.ideaSlides) || validSlides(draft.ideaSlides));
+}
+
 /** Download cloud projects into fresh local IDs only; collision means skip, never overwrite. */
 export async function collectMissingCloudProjects(
   local: LocalProject[],
@@ -50,7 +79,7 @@ export async function collectMissingCloudProjects(
       continue;
     }
     const project = await get(entry.id);
-    if (project.id !== entry.id || !project.draft || typeof project.draft !== "object") {
+    if (project.id !== entry.id || !validCloudDraft(project.draft)) {
       throw new Error("Сервер вернул некорректный проект.");
     }
     incoming.push({

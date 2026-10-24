@@ -243,42 +243,97 @@ export default function App() {
     })();
   }, [accountsAvailable, emailLink]);
 
-  // A pristine newly opened editor is not a saved project. It becomes a
-  // real local project only after the first meaningful change, so returning
-  // immediately to the dashboard never leaves an unwanted blank tile.
+  currentAccountIdRef.current = account?.id ?? null;
+  if (!cloudQueueRef.current) {
+    cloudQueueRef.current = new CloudWriteQueue(updateCloudProject, (state, failure) => {
+      setSaveState(state);
+      if (state === "saved") setSaveFailure("");
+      if (state === "error") {
+        setSaveFailure(failure instanceof Error ? failure.message : "Ошибка облачного сохранения.");
+      }
+    });
+  }
+  const cloudQueue = cloudQueueRef.current;
+  const cloudLoadRequestRef = useRef(0);
+
+  async function reloadCloudWorkspace(): Promise<void> {
+    if (!account) return;
+    const accountId = account.id;
+    const requestId = ++cloudLoadRequestRef.current;
+    setCloudLoaded(false);
+    setCloudLoadError("");
+    try {
+      // Never discard unsaved edits in memory just to refresh the server list.
+      await cloudQueue.flush();
+      const summary = await listCloudProjects();
+      const revisions = new Map<string, string>();
+      const restored = await collectMissingCloudProjects([], summary, async id => {
+        const result = await getCloudProject(id);
+        revisions.set(id, result.revision);
+        return result;
+      });
+      if (currentAccountIdRef.current !== accountId ||
+          requestId !== cloudLoadRequestRef.current) return;
+      cloudQueue.reset();
+      lastQueuedDraftsRef.current.clear();
+      for (const project of restored.incoming) {
+        cloudQueue.register(project.id, revisions.get(project.id) ?? "");
+        lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
+      }
+      setProjects(restored.incoming);
+      setCloudLoaded(true);
+    } catch (cause) {
+      if (currentAccountIdRef.current === accountId &&
+          requestId === cloudLoadRequestRef.current) {
+        setCloudLoadError(cause instanceof Error ? cause.message : "Облако недоступно.");
+      }
+    }
+  }
+
   useEffect(() => {
-    if (!projectId) return;
-    const pending = pendingNewProjectRef.current;
-    if (pending?.id === projectId) {
-      if (!shouldKeepNewProject(draft, pending.draft)) return;
-      pendingNewProjectRef.current = null;
-      const updated = {...pending, draft, updatedAt:Date.now()};
-      const next = [updated,...currentProjectsRef.current];
-      // Persist the FIRST change immediately to avoid losing it if the page
-      // closes before the batched 350 ms autosave fires.
-      if(!persistProjects(next))setStorageWarning(true);
-      setProjects(previous => previous.some(p=>p.id===updated.id)
-        ? previous : [updated,...previous]);
+    if (!account) {
+      ++cloudLoadRequestRef.current;
+      cloudQueue.reset();
+      lastQueuedDraftsRef.current.clear();
+      setProjects([]);
+      setCloudLoaded(false);
+      setCloudLoadError("");
       return;
     }
+    void reloadCloudWorkspace();
+  }, [account?.id]);
+
+  // Editor changes remain only in React memory until acknowledged by Neon.
+  useEffect(() => {
+    if (!projectId || !cloudLoaded) return;
     setProjects(previous => previous.map(project => project.id === projectId
       ? { ...project, draft, updatedAt: Date.now() }
       : project));
-  }, [draft, projectId]);
+  }, [draft, projectId, cloudLoaded]);
 
-  // Batch rapid drag/resize updates so large base64 pictures are not written
-  // to localStorage on every pointer movement. Flush on page hide as a safeguard.
+  // A single queue debounces edits, serializes writes and uses If-Match.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setStorageWarning(!persistProjects(projects));
-    }, 350);
-    const flush = () => { persistProjects(projects); };
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pagehide", flush);
+    if (!account || !cloudLoaded) return;
+    for (const project of projects) {
+      if (!cloudQueue.revision(project.id)) continue;
+      const encoded = JSON.stringify(project.draft);
+      if (lastQueuedDraftsRef.current.get(project.id) === encoded) continue;
+      lastQueuedDraftsRef.current.set(project.id, encoded);
+      cloudQueue.enqueue(project.id, project.draft);
+    }
+  }, [projects, account?.id, cloudLoaded]);
+
+  // The browser cannot guarantee completion of async requests during unload.
+  // Warn rather than pretending an unsaved cloud change was persisted.
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!cloudQueue.hasUnsaved()) return;
+      event.preventDefault();
+      event.returnValue = "";
     };
-  }, [projects]);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [cloudQueue]);
 
   useEffect(() => {
     if (!projectId || premiumOpen) return;

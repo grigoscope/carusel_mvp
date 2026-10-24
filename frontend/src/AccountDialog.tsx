@@ -210,7 +210,7 @@ export function AccountDialog({
             <ul className="account-library-list">
               {cloudProjects.map(project => {
                 const alreadyLocal = localIds.has(project.id);
-                                return <li key={project.id} className="account-library-row">
+                return <li key={project.id} className="account-library-row">
                   <div className="account-library-details">
                     <strong title={project.topic || "Без названия"}>
                       {project.topic || "Без названия"}

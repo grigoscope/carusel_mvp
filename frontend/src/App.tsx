@@ -400,7 +400,21 @@ export default function App() {
     return "Список проектов обновлён из облака. Ничего не сохранялось в браузере.";
   }
 
+  /** Ensure the newest editor state is queued even during rapid navigation. */
+  function queueOpenDraft(): void {
+    const id = currentProjectIdRef.current;
+    if (!id || !currentAccountIdRef.current || !cloudLoaded || !cloudQueue.revision(id)) return;
+    const latest = currentDraftRef.current;
+    const encoded = JSON.stringify(latest);
+    if (lastQueuedDraftsRef.current.get(id) === encoded) return;
+    lastQueuedDraftsRef.current.set(id, encoded);
+    cloudQueue.enqueue(id, latest);
+    setProjects(previous => previous.map(project =>
+      project.id === id ? {...project, draft: latest, updatedAt: Date.now()} : project));
+  }
+
   async function signOutOfAccount(): Promise<void> {
+    queueOpenDraft();
     await cloudQueue.flush();
     await logoutAccount();
     cloudQueue.reset();
@@ -660,6 +674,7 @@ export default function App() {
   }
 
   function backToDashboard(): void {
+    queueOpenDraft();
     setProjectId(null);
     resetDraft(emptyDraft());
     setStep(0);

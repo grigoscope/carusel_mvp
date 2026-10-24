@@ -260,6 +260,8 @@ export default function App() {
     if (!account) return;
     const accountId = account.id;
     const requestId = ++cloudLoadRequestRef.current;
+    // Capture the current editor snapshot before refreshing from the server.
+    queueOpenDraft();
     setCloudLoaded(false);
     setCloudLoadError("");
     try {
@@ -281,6 +283,16 @@ export default function App() {
         lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
       }
       setProjects(restored.incoming);
+      const openId = currentProjectIdRef.current;
+      if (openId) {
+        const refreshed = restored.incoming.find(project => project.id === openId);
+        if (refreshed) resetDraft(refreshed.draft);
+        else {
+          setProjectId(null);
+          resetDraft(emptyDraft());
+          setStep(0);
+        }
+      }
       setCloudLoaded(true);
     } catch (cause) {
       if (currentAccountIdRef.current === accountId &&

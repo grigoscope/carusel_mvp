@@ -76,6 +76,13 @@ export class CloudWriteQueue {
       throw cause;
     } finally {
       this.running = null;
+      // A newer edit might have scheduled a timer while the first request
+      // was running. If the queue drained it already, don't leave a hanging
+      // retry timer that keeps Node tests (or browser resources) alive.
+      if (!this.pending.size && this.timer !== null) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
     }
   }
 

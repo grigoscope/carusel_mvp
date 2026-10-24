@@ -323,6 +323,15 @@ export default function App() {
     }
   }, [projects, account?.id, cloudLoaded]);
 
+  // Retry transient interruptions once the browser regains connectivity.
+  useEffect(() => {
+    const online = () => {
+      if (cloudQueue.hasUnsaved()) void cloudQueue.flush().catch(() => undefined);
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [cloudQueue]);
+
   // The browser cannot guarantee completion of async requests during unload.
   // Warn rather than pretending an unsaved cloud change was persisted.
   useEffect(() => {

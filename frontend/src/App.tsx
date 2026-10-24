@@ -1335,6 +1335,9 @@ export default function App() {
           role={error || cloudLoadError || saveFailure ? "alert" : "status"} aria-live="polite">
           <span className="toast-indicator" aria-hidden="true" />
           <span className="toast-copy">{error || cloudLoadError || saveFailure || notice}</span>
+          {saveFailure && projects.length > 0 && <button type="button"
+            title="Только аварийный экспорт несохранённых изменений, без фонового локального хранения"
+            onClick={() => downloadProjectBackup(projects)}>Скачать копию</button>}
           {(saveFailure || cloudLoadError) && <button type="button"
             onClick={() => {
               if (saveFailure) void cloudQueue.flush().catch(() => undefined);

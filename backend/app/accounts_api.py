@@ -224,7 +224,9 @@ def save_project(project_id: str, data: ProjectPayload, request: Request,
     if project is not None and request.headers.get("if-none-match") == "*":
         raise HTTPException(status_code=412, detail="Копия проекта уже существует")
     expected = request.headers.get("if-match")
-    if project is not None and expected is not None and expected != _project_revision(project.draft):
+    if project is not None and expected is None:
+        raise HTTPException(status_code=428, detail="Для изменения нужна актуальная версия проекта")
+    if project is not None and expected != _project_revision(project.draft):
         raise HTTPException(status_code=412, detail="Проект изменён на другом устройстве")
     if project is None and expected is not None:
         raise HTTPException(status_code=412, detail="Облачная копия больше не существует")

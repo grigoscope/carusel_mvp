@@ -1299,14 +1299,14 @@ export default function App() {
           setAccount(signedIn);
           setEmailLink(null);
         }}
-        onSessionInvalidated={() => {setAccount(null);pendingNewProjectRef.current=null;backToDashboard();}}
+        onSessionInvalidated={() => {setAccount(null);backToDashboard();}}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
         onImport={() => importFromAccount()}
         onImportOne={id => importFromAccount(id)}
         onListCloud={listCloudProjects}
         localProjectIds={projects.map(project => project.id)}
-        localCount={projects.length}
+        localCount={legacyProjects.length}
       />}
       {mailLinkNeedsAccountRetry(emailLink, accountFeatureChecked, accountsAvailable) && (
         <div className="auth-mail-unavailable" role="alert">
@@ -1321,15 +1321,20 @@ export default function App() {
           }}>Повторить проверку</button>
         </div>
       )}
-      {(storageWarning || error || notice) && (
-        <div className={"app-toast " + (storageWarning || error ? "toast-error" : "toast-success")}
-          role={storageWarning || error ? "alert" : "status"} aria-live={storageWarning || error ? "assertive" : "polite"}>
+      {(error || cloudLoadError || saveFailure || notice) && (
+        <div className={"app-toast " + (error || cloudLoadError || saveFailure ? "toast-error" : "toast-success")}
+          role={error || cloudLoadError || saveFailure ? "alert" : "status"} aria-live="polite">
           <span className="toast-indicator" aria-hidden="true" />
-          <span className="toast-copy">{storageWarning
-            ? "Изменения не сохраняются. Проверь свободное место в браузере."
-            : error || notice}</span>
-          {!storageWarning && <button type="button" aria-label="Скрыть уведомление"
-            onClick={() => { setError(""); setNotice(""); }}><Icon name="close" size={15}/></button>}
+          <span className="toast-copy">{error || cloudLoadError || saveFailure || notice}</span>
+          {(saveFailure || cloudLoadError) && <button type="button"
+            onClick={() => {
+              if (saveFailure) void cloudQueue.flush().catch(() => undefined);
+              else void reloadCloudWorkspace();
+            }}>Повторить</button>}
+          <button type="button" aria-label="Скрыть уведомление"
+            onClick={() => {setError("");setNotice("");}}>
+            <Icon name="close" size={15}/>
+          </button>
         </div>
       )}
       <header className="topbar">
@@ -1342,7 +1347,12 @@ export default function App() {
           </div>
         </button>
         <div className="header-right">
-          <span className="version"><span className="status-dot" /> Проекты на этом устройстве</span>
+          <span className="version" role="status" aria-live="polite">
+            <span className="status-dot" /> {saveState === "error" ? "Не сохранено в облаке" :
+              saveState === "saving" ? "Сохраняем в облако…" :
+              saveState === "unsaved" ? "Есть несохранённые изменения" :
+              account && cloudLoaded ? "Все изменения в облаке" : "Проекты в облаке"}
+          </span>
           <button type="button" className="account-header-trigger"
             onClick={() => setAccountDialogOpen(true)}
             aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
@@ -1410,6 +1420,20 @@ export default function App() {
               </div>
             </div>
           </div>
+          {account && !cloudLoaded && <div className="projects-empty" role="status">
+            <p>{cloudLoadError || "Загружаем проекты из облака…"}</p>
+            {cloudLoadError && <button type="button" className="btn"
+              onClick={() => void reloadCloudWorkspace()}>Повторить загрузку</button>}
+          </div>}
+          {legacyProjects.length > 0 && <div className="projects-empty" role="status">
+            <strong>Найдены старые проекты в этом браузере: {legacyProjects.length}</strong>
+            <p>Новые проекты хранятся только в облаке. Старые копии останутся нетронутыми до успешного переноса.</p>
+            <button type="button" className="btn" disabled={!account || !cloudLoaded}
+              onClick={() => void backupToAccount().then(setNotice).catch(cause =>
+                setError(cause instanceof Error ? cause.message : "Перенос не удался."))}>
+              Перенести старые проекты в облако
+            </button>
+          </div>}
           <div className="projects-section-title">
             <h2>Мои проекты</h2>
             <div className="projects-backup-actions" aria-label="Резервные копии проектов">
@@ -1420,7 +1444,7 @@ export default function App() {
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
                 onClick={() => {if(account)backupInputRef.current?.click();else setAccountDialogOpen(true);}}
-                title="Импортировать проекты из JSON-файла в этот браузер">
+                title="Импортировать проекты из JSON-файла прямо в облако">
                 <Icon name="download" size={15}/> {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
               </button>
               <input ref={backupInputRef} type="file" accept=".json,application/json"
@@ -1509,7 +1533,8 @@ export default function App() {
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>
               <h3>Здесь будет твоя коллекция.</h3>
-              <p>Создай первый проект. К нему всегда можно вернуться с этого устройства.</p>
+              <p>{account ? "Создай первый облачный проект — он будет доступен после входа с любого устройства."
+                : "Войди в аккаунт, чтобы создавать и хранить проекты только в облаке."}</p>
               <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать <Icon name="arrow-right" size={16}/></button>
             </div>
           )}

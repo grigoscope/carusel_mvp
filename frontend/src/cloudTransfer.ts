@@ -45,7 +45,7 @@ function validCloudDraft(value: unknown): boolean {
   if (draft.compositionMode === "cards" &&
       (!Array.isArray(draft.ideaSlides) || draft.ideaSlides.length < 2)) return false;
 
-  const validSlides = (items: unknown[]): boolean => {
+  const validSlides = (items: unknown[], rendered = false): boolean => {
     if (items.length > 30) return false;
     const ids = new Set<string>();
     for (const item of items) {
@@ -53,13 +53,14 @@ function validCloudDraft(value: unknown): boolean {
       const slide = item as Record<string, unknown>;
       if (typeof slide.id !== "string" || !slide.id.trim() || ids.has(slide.id) ||
           typeof slide.title !== "string" || typeof slide.body !== "string" ||
-          typeof slide.eyebrow !== "string") return false;
+          typeof slide.eyebrow !== "string" ||
+          (rendered && !["cover", "content", "closing"].includes(String(slide.role)))) return false;
       ids.add(slide.id);
     }
     return true;
   };
 
-  return validSlides(draft.slides) &&
+  return validSlides(draft.slides, true) &&
     (!Array.isArray(draft.ideaSlides) || validSlides(draft.ideaSlides));
 }
 

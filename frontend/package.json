@@ -19,6 +19,7 @@
     "test:history": "tsc src/history.ts src/projectStore.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/history.test.mjs",
     "test:composer": "tsc src/ideaComposer.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/ideaComposer.test.mjs",
     "test:cloud": "tsc src/cloudTransfer.ts src/projectStore.ts src/accountApi.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/cloudTransfer.test.mjs",
+    "test:cloud-save": "tsc src/cloudWriteQueue.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/cloudWriteQueue.test.mjs",
     "test:auth-links": "tsc src/authLink.ts src/accountModalLifecycle.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/authLink.test.mjs",
     "test:slide-strip": "tsc src/editorSlideOperations.ts src/ideaComposer.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/editorSlideOperations.test.mjs",
     "test:ai": "tsc src/aiCarousel.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/aiCarousel.test.mjs",

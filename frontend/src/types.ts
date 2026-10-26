@@ -31,6 +31,9 @@ export interface Slide {
   imageX?: number;
   imageY?: number;
   imageScale?: number;
+  imageRotation?: number;
+  imageFlipX?: boolean;
+  imageFlipY?: boolean;
   textBlocks?: TextBlockPlacements;
 }
 

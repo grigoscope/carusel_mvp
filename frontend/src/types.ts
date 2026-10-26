@@ -18,6 +18,15 @@ export interface TextBlockPlacement {
 }
 export type TextBlockPlacements = Partial<Record<TextBlockKey, TextBlockPlacement>>;
 
+export interface FloatingText {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  fontScale: number;
+}
+
 export interface Slide {
   id: string;
   order: number;
@@ -34,6 +43,7 @@ export interface Slide {
   imageRotation?: number;
   imageFlipX?: boolean;
   imageFlipY?: boolean;
+  floatingTexts?: FloatingText[];
   textBlocks?: TextBlockPlacements;
 }
 

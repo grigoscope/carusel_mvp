@@ -695,6 +695,13 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  function updatePageLabel(value: string | undefined): void {
+    if (!selected) return;
+    const slideId = selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide =>
+      slide.id === slideId ? {...slide,pageLabel:value} : slide)}), "slide:"+slideId+":pageLabel");
+  }
+
   function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number}>): void {
     if (!selected) return;
     const slideId=selected.id;
@@ -1911,6 +1918,19 @@ export default function App() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {selected && (
+            <div className="page-number-editor">
+              <label htmlFor="slide-page-label">Нумерация на карточке</label>
+              <input id="slide-page-label" aria-label="Подпись номера текущей страницы"
+                maxLength={40}
+                value={selected.pageLabel ?? `${String(active+1).padStart(2,"0")} / ${String(slides.length).padStart(2,"0")}`}
+                onChange={event=>updatePageLabel(event.target.value)}
+              />
+              <button type="button" onClick={()=>updatePageLabel(undefined)}
+                disabled={selected.pageLabel === undefined}
+                title="Вернуть автоматическую нумерацию">Авто</button>
             </div>
           )}
           {(exportBusy || exportProgress) && (

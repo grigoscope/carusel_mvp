@@ -8,7 +8,10 @@ on:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    # Dedicated Ubuntu runner hosted on the user's secondary disk.
+    runs-on: [self-hosted, linux, x64, swipelab-disk2]
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend

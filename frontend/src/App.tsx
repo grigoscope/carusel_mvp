@@ -727,7 +727,8 @@ export default function App() {
   function handleTextKey(event: ReactKeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
       const marker = event.key.toLowerCase() === "b" ? "**"
-        : event.key.toLowerCase() === "i" ? "*" : null;
+        : event.key.toLowerCase() === "i" ? "*"
+        : event.key.toLowerCase() === "u" ? "++" : null;
       if (marker) {
         event.preventDefault();
         rememberTextSelection(key);
@@ -1004,6 +1005,32 @@ export default function App() {
     endGesture();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function transformImage(change: {rotate?: number; flipX?: boolean; flipY?: boolean}): void {
+    if (!selected) return;
+    const id = selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id ? {
+      ...slide,
+      imageRotation: change.rotate === undefined ? slide.imageRotation : ((slide.imageRotation ?? 0) + change.rotate + 360) % 360,
+      imageFlipX: change.flipX ? !slide.imageFlipX : slide.imageFlipX,
+      imageFlipY: change.flipY ? !slide.imageFlipY : slide.imageFlipY
+    } : slide)}));
+  }
+
+  function nudgeSelection(dx: number, dy: number): void {
+    if (!selected) return;
+    const id = selected.id;
+    if (artworkSelected && picture) {
+      setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id ? {
+        ...slide,
+        imageX: Math.max(0, Math.min(1 - picture.width / dimensions.width, picture.x / dimensions.width + dx / dimensions.width)),
+        imageY: Math.max(0, Math.min(1 - picture.height / dimensions.height, picture.y / dimensions.height + dy / dimensions.height))
+      } : slide)}));
+    } else if (textSelected && textLayout) {
+      const config = selected.textBlocks?.[textSelected] ?? placementForRect(textLayout[textSelected]);
+      changeTextPlacement(textSelected, {...config, x: config.x + dx / dimensions.width, y: config.y + dy / dimensions.height}, id);
     }
   }
 
@@ -1592,7 +1619,17 @@ export default function App() {
                         <button type="button" onClick={() => setPremiumOpen(true)}>
                           <Icon name="sparkles" size={24}/> Убрать фон <span className="toolbar-pro">Premium</span>
                         </button>
+                        <button type="button" onClick={() => transformImage({rotate:-90})} title="Повернуть влево">↶ 90°</button>
+                        <button type="button" onClick={() => transformImage({rotate:90})} title="Повернуть вправо">↷ 90°</button>
+                        <button type="button" onClick={() => transformImage({flipX:true})} title="Отразить горизонтально">⇄</button>
+                        <button type="button" onClick={() => transformImage({flipY:true})} title="Отразить вертикально">⇅</button>
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
+                      </div>
+                      <div className="selection-nudge" role="group" aria-label="Переместить изображение">
+                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
+                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
+                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
+                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
                       </div>
                       {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (
                         <button key={corner} type="button"
@@ -1641,11 +1678,19 @@ export default function App() {
                           onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
                         <button type="button" title="Курсив" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
+                        <button type="button" title="Подчеркнуть (Ctrl+U)" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("++")}><u>Ч</u></button>
                         <button type="button" title="Зачеркнуть" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
                         <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
+                      </div>
+                      <div className="selection-nudge" role="group" aria-label="Переместить текст">
+                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
+                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
+                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
+                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
                       </div>
                       {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
                         <button key={corner} type="button" className={`text-resize-handle handle-${corner}`}

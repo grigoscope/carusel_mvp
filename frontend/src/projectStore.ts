@@ -93,6 +93,24 @@ export function sanitizeDraft(value: unknown): Draft {
         ? Math.max(0, Math.min(1, item.imageY)) : undefined,
       imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
         ? Math.max(IMAGE_SCALE_MIN, Math.min(IMAGE_SCALE_MAX, item.imageScale)) : undefined,
+      imageRotation: typeof item.imageRotation === "number" && Number.isFinite(item.imageRotation)
+        ? ((Math.round(item.imageRotation) % 360) + 360) % 360 : undefined,
+      imageFlipX: item.imageFlipX === true,
+      imageFlipY: item.imageFlipY === true,
+      floatingTexts: Array.isArray(item.floatingTexts)
+        ? item.floatingTexts.filter(isObject).slice(0, 20).map((note,index) => {
+            const clamp = (value: unknown, fallback: number, min: number, max: number) =>
+              typeof value === "number" && Number.isFinite(value)
+                ? Math.max(min,Math.min(max,value)) : fallback;
+            return {
+              id: typeof note.id === "string" ? note.id.slice(0,100) : "text-" + index,
+              text: typeof note.text === "string" ? note.text.slice(0,1500) : "",
+              x: clamp(note.x,.15,0,.9),
+              y: clamp(note.y,.35,.03,.94),
+              width: clamp(note.width,.6,.15,.9),
+              fontScale: clamp(note.fontScale,1,.5,3)
+            };
+          }) : undefined,
       textBlocks: isObject(item.textBlocks)
         ? Object.fromEntries((["title", "body", "eyebrow"] as const).flatMap(key => {
             const entry = item.textBlocks as Record<string, unknown>;

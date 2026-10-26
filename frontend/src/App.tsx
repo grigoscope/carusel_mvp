@@ -724,6 +724,28 @@ export default function App() {
     });
   }
 
+  function formatSelectedSize(scale: number): void {
+    if (!selected) return;
+    const range = selectedTextRange.current;
+    if (!range || range.start === range.end) {
+      setNotice("Сначала выдели часть текста.");
+      return;
+    }
+    const source = selected[range.key];
+    const opening = "[[s:" + scale.toFixed(1) + "]]";
+    const closing = "[[/s]]";
+    const next = source.slice(0,range.start) + opening +
+      source.slice(range.start,range.end) + closing + source.slice(range.end);
+    const max = range.key === "title" ? 250 : range.key === "body" ? 1100 : 100;
+    if (next.length > max) return setNotice("Для этого поля достигнут лимит символов.");
+    const field = textField(range.key);
+    updateSelected(range.key,next);
+    selectedTextRange.current = {key:range.key,start:range.start+opening.length,end:range.end+opening.length};
+    window.requestAnimationFrame(() => {
+      field?.focus(); field?.setSelectionRange(range.start+opening.length,range.end+opening.length);
+    });
+  }
+
   function handleTextKey(event: ReactKeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
       const marker = event.key.toLowerCase() === "b" ? "**"
@@ -1682,7 +1704,9 @@ export default function App() {
                           onClick={() => formatSelectedMarkdown("++")}><u>Ч</u></button>
                         <button type="button" title="Зачеркнуть" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
-                        <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
+                        <button type="button" title="Уменьшить выделенный фрагмент" onMouseDown={e => e.preventDefault()} onClick={() => formatSelectedSize(.8)}>a−</button>
+                        <button type="button" title="Увеличить выделенный фрагмент" onMouseDown={e => e.preventDefault()} onClick={() => formatSelectedSize(1.2)}>a+</button>
+                        <button type="button" aria-label="Уменьшить текстовый блок" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
                       </div>

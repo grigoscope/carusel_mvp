@@ -7,15 +7,16 @@ export interface RichSpan {
   bold: boolean;
   italic: boolean;
   strike: boolean;
+  underline: boolean;
   code: boolean;
 }
 export type RichMeasureContext = Pick<CanvasRenderingContext2D, "measureText" | "font">;
-const emptyStyle = {bold:false, italic:false, strike:false, code:false};
+const emptyStyle = {bold:false, italic:false, strike:false, underline:false, code:false};
 
 export function parseInlineMarkdown(value: string): RichSpan[] {
   const spans: RichSpan[] = [];
   const style = {...emptyStyle};
-  const opened: Partial<Record<"bold" | "italic" | "strike" | "code",string>> = {};
+  const opened: Partial<Record<"bold" | "italic" | "strike" | "underline" | "code",string>> = {};
   let buffer = "";
   const flush = () => {
     if (buffer) spans.push({text:buffer,...style});
@@ -27,7 +28,7 @@ export function parseInlineMarkdown(value: string): RichSpan[] {
     }
     let found=false;
     for (const [mark, field] of [
-      ["**","bold"],["__","bold"],["~~","strike"],
+      ["**","bold"],["__","bold"],["~~","strike"],["++","underline"],
       ["*","italic"],["_","italic"],["`","code"]
     ] as const) {
       if (!value.startsWith(mark,i)) continue;
@@ -131,6 +132,12 @@ export function drawRichText(
       ctx.font=fontForSpan(fontSize,weight,span);
       ctx.fillText(span.text,left,baseline+index*lineHeight);
       const spanWidth=ctx.measureText(span.text).width;
+      if (span.underline) {
+        ctx.beginPath();
+        ctx.moveTo(left, baseline + index * lineHeight + fontSize * .1);
+        ctx.lineTo(left + spanWidth, baseline + index * lineHeight + fontSize * .1);
+        ctx.stroke();
+      }
       if (span.strike) {
         ctx.beginPath();
         ctx.moveTo(left,baseline+index*lineHeight-fontSize*.34);

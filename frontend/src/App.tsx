@@ -100,6 +100,9 @@ export default function App() {
   const [artworkSelected, setArtworkSelected] = useState(false);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
+  const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
+  const [editingFloatingId, setEditingFloatingId] = useState<string | null>(null);
+  const pasteLocationRef = useRef<{x:number;y:number}|null>(null);
   const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
@@ -593,25 +596,26 @@ export default function App() {
     let cancelled = false;
     if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
     drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
-      loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined);
+      loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined, editingFloatingId ?? undefined);
     if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
         if (!cancelled && previewRef.current) {
           loadedArtworkRef.current = image;
           setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions, editingText ?? undefined);
+          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions, editingText ?? undefined, editingFloatingId ?? undefined);
         }
       }).catch(() => {
         if (!cancelled) setError("Не удалось отобразить изображение на слайде");
       });
     }
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step, editingText, dimensions.width, dimensions.height]);
+  }, [selected, platform, theme, active, slides.length, handle, step, editingText, editingFloatingId, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     setArtworkSelected(false);
     setTextSelected(null);
-    setEditingText(null);
+    setEditingText(null);setEditingFloatingId(null);setSelectedFloatingId(null);
+    pasteLocationRef.current=null;
     selectedTextRange.current = null;
   }, [active, projectId, step]);
 
@@ -686,6 +690,20 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number}>): void {
+    if (!selected) return;
+    const slideId=selected.id;
+    setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
+      ? {...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id===id?{...note,...change}:note)}
+      :slide)}));
+  }
+  function removeFloatingText(id: string): void {
+    if(!selected)return;
+    const slideId=selected.id;
+    setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
+      ? {...slide,floatingTexts:(slide.floatingTexts??[]).filter(note=>note.id!==id)}:slide)}));
+    setSelectedFloatingId(null);setEditingFloatingId(null);
+  }
   function textField(key: TextBlockKey): HTMLTextAreaElement | null {
     return editingText === key ? inlineEditorRef.current : null;
   }
@@ -828,9 +846,23 @@ export default function App() {
       const file = Array.from(event.clipboardData?.items ?? [])
         .filter(item => item.kind === "file" && item.type.startsWith("image/"))
         .map(item => item.getAsFile()).find((candidate): candidate is File => !!candidate);
-      if (!file) return;
+      if(file){event.preventDefault();void insertImage(file,selected!.id);return;}
+      const target=event.target instanceof HTMLElement ? event.target:null;
+      if(target?.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target?.tagName??""))return;
+      const point=pasteLocationRef.current;
+      const value=event.clipboardData?.getData("text/plain")?.trim();
+      if(!point||!value)return;
       event.preventDefault();
-      void insertImage(file, selected!.id);
+      const id=createLocalId(),slideId=selected!.id;
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id!==slideId?slide:{
+        ...slide,floatingTexts:[...(slide.floatingTexts??[]).slice(-19),{
+          id,text:value.slice(0,1500),
+          x:Math.max(0,Math.min(.85,point.x/dimensions.width)),
+          y:Math.max(.03,Math.min(.94,point.y/dimensions.height)),width:.5,fontScale:1
+        }]
+      })}));
+      setSelectedFloatingId(id);setEditingFloatingId(id);
+      setTextSelected(null);setArtworkSelected(false);pasteLocationRef.current=null;
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -883,9 +915,9 @@ export default function App() {
       event.preventDefault();
       return;
     }
-    setTextSelected(null);
-    setEditingText(null);
-    setArtworkSelected(false);
+    pasteLocationRef.current=point;
+    setTextSelected(null);setEditingText(null);setArtworkSelected(false);
+    setSelectedFloatingId(null);setEditingFloatingId(null);
   }
 
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
@@ -1044,7 +1076,13 @@ export default function App() {
   function nudgeSelection(dx: number, dy: number): void {
     if (!selected) return;
     const id = selected.id;
-    if (artworkSelected && picture) {
+    const floating=selectedFloatingId?selected.floatingTexts?.find(note=>note.id===selectedFloatingId):null;
+    if(floating){
+      updateFloatingText(floating.id,{
+        x:Math.max(0,Math.min(1-floating.width,floating.x+dx/dimensions.width)),
+        y:Math.max(.03,Math.min(.94,floating.y+dy/dimensions.height))
+      });
+    } else if (artworkSelected && picture) {
       setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id ? {
         ...slide,
         imageX: Math.max(0, Math.min(1 - picture.width / dimensions.width, picture.x / dimensions.width + dx / dimensions.width)),
@@ -1663,7 +1701,50 @@ export default function App() {
                       ))}
                     </div>
                   )}
-                  {editingText && selected && selectedTextRect && textSelectionStyle && (
+                  {(selected.floatingTexts??[]).map(note=>{
+                      const size=32*note.fontScale;
+                      const overlay={
+                        left:(note.x*100)+"%",
+                        top:((note.y*dimensions.height-size*.85)/dimensions.height*100)+"%",
+                        width:(Math.min(note.width,1-note.x)*100)+"%",
+                        fontSize:(size/dimensions.width*100)+"cqw"
+                      };
+                      return editingFloatingId===note.id ? (
+                        <textarea key={note.id} autoFocus className="floating-note-editor"
+                          aria-label="Редактировать вставленный текст"
+                          style={{...overlay,color:themes[theme].foreground,
+                            background:themes[theme].background,lineHeight:1.28}}
+                          value={note.text} maxLength={1500}
+                          onChange={event=>updateFloatingText(note.id,{text:event.target.value})}
+                          onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();setEditingFloatingId(null);}}}
+                          onBlur={()=>setEditingFloatingId(null)}/>
+                      ) : (
+                        <button key={note.id} type="button" className="floating-note-hit"
+                          style={{...overlay,minHeight:(size*1.6/dimensions.height*100)+"%"}}
+                          aria-label="Выбрать вставленный текст" title="Редактировать блок"
+                          onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);}}>
+                          {note.text}</button>
+                      );
+                    })}
+                    {selectedFloatingId && selected.floatingTexts?.some(note=>note.id===selectedFloatingId) && (
+                      <div className="floating-note-controls" role="group" aria-label="Управление отдельным текстом">
+                        <button type="button" onClick={()=>setEditingFloatingId(null)}>Готово</button>
+                        <button type="button" onClick={()=>{
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});
+                        }}>A−</button>
+                        <button type="button" onClick={()=>{
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          if(note)updateFloatingText(note.id,{fontScale:Math.min(3,note.fontScale+.1)});
+                        }}>A+</button>
+                        <button type="button" onClick={()=>nudgeSelection(0,-10)}>↑</button>
+                        <button type="button" onClick={()=>nudgeSelection(-10,0)}>←</button>
+                        <button type="button" onClick={()=>nudgeSelection(10,0)}>→</button>
+                        <button type="button" onClick={()=>nudgeSelection(0,10)}>↓</button>
+                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
+                      </div>
+                    )}
+                    {editingText && selected && selectedTextRect && textSelectionStyle && (
                     <textarea ref={inlineEditorRef}
                       className="inline-slide-textarea"
                       aria-label={"Редактировать " + (editingText === "title" ? "заголовок" : editingText === "body" ? "основной текст" : "надпись")}

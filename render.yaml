@@ -1,0 +1,26 @@
+# Isolated test deployment. Main branch, Raspberry and paid plans are untouched.
+services:
+  - type: web
+    name: swipelab-staging
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: feat/koyeb-neon-staging
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: CARUSEL_ENV
+        value: production
+      - key: CARUSEL_DEPLOYMENT_STAGE
+        value: staging
+      # Opt-in flags intentionally absent: auth and migrations remain OFF
+      # until configured in the Render Environment after Neon/Resend validation.
+      # Blueprint sync must not overwrite explicit staging rollout switches.
+      - key: CARUSEL_EMAIL_PROVIDER
+        value: resend
+      - key: CARUSEL_AUTH_RATE_SECRET
+        generateValue: true

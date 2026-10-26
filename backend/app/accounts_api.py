@@ -43,7 +43,7 @@ def register(data: Credentials, request: Request, db: Session = Depends(get_db))
     except ValueError:
         raise HTTPException(status_code=422, detail="Проверьте email") from None
     security.throttle(db, request, "register", email)
-    if not security.smtp_ready():
+    if not security.email_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     account = db.scalar(select(Account).where(Account.email == email))
     # Do not reveal whether the address already belongs to another account.
@@ -74,7 +74,7 @@ def resend_verification(data: EmailRequest, request: Request, db: Session = Depe
     except ValueError:
         raise HTTPException(status_code=422, detail="Проверьте email") from None
     security.throttle(db, request, "resend", email)
-    if not security.smtp_ready():
+    if not security.email_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     account = db.scalar(select(Account).where(Account.email == email))
     if account is not None and account.email_verified_at is None:
@@ -111,7 +111,7 @@ def request_password_reset(data: EmailRequest, request: Request,
     except ValueError:
         raise HTTPException(status_code=422, detail="Проверьте email") from None
     security.throttle(db, request, "recovery", email)
-    if not security.smtp_ready():
+    if not security.email_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     account = db.scalar(select(Account).where(Account.email == email))
     if account is not None and account.email_verified_at is not None:

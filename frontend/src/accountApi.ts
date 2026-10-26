@@ -160,3 +160,17 @@ export function generatePremiumCarousel(payload: {
     throw cause;
   });
 }
+
+/** Initiate a manual email-based Premium enquiry, never a payment/activation.
+ * Backend validates session, CSRF, tariff and signed-in user email.
+ */
+export interface PremiumEnquiryResult {
+  mailto_url: string;
+}
+export function createPremiumEnquiry(payload:{
+  period:"monthly"|"yearly"; currency:"usd"|"rub";
+}):Promise<PremiumEnquiryResult> {
+  return send<PremiumEnquiryResult>("/premium/requests", {
+    method:"POST",body:JSON.stringify(payload)
+  },true);
+}

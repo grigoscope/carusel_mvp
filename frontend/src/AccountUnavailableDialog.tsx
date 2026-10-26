@@ -28,7 +28,7 @@ export function AccountUnavailableDialog({open,checked,onRetry,onClose}:Props) {
       </h2>
       <p className="account-subtitle">
         {checked
-          ? "Сервер авторизации пока не подключён. После настройки базы данных и отправки писем здесь будут регистрация, вход и восстановление пароля."
+          ? "Создание и редактирование проектов доступно после входа. Сервер регистрации ещё настраивается: подключаем базу данных и отправку писем."
           : "Проверяем, доступна ли авторизация на этом сервере."}
       </p>
       <div className="account-unavailable-actions">
@@ -36,10 +36,10 @@ export function AccountUnavailableDialog({open,checked,onRetry,onClose}:Props) {
           <Icon name="redo" size={16}/>
           Повторить проверку
         </button>
-        <button type="button" className="btn" onClick={onClose}>Продолжить без входа</button>
+        <button type="button" className="btn" onClick={onClose}>Вернуться на главную</button>
       </div>
       <p className="account-privacy-note">
-        Локальные проекты остаются доступными. Регистрация не требуется для создания каруселей.
+        Ранее созданные проекты не удалены. После включения авторизации войди в аккаунт, чтобы продолжить работу.
       </p>
     </div>
   </dialog>;

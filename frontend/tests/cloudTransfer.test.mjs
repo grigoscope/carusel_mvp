@@ -129,3 +129,36 @@ test("selective restore respects the local 40-project limit", async () => {
   assert.equal(result.skipped, 1);
   assert.equal(requested, false);
 });
+
+test("restore rejects malformed drafts rather than silently creating empty carousels", async () => {
+  const slide = {id:"slide-1", role:"cover", title:"Headline", body:"Text", eyebrow:"Label"};
+  const invalid = [
+    [],
+    {topic:"Unfinished response"},
+    {topic:"Cards", compositionMode:"cards", slides:[]},
+    {topic:"Broken slide", slides:[{id:"s1", title:"Title", body:"Body"}]},
+    {topic:"Duplicated slides", slides:[slide, {...slide}]},
+    {topic:"Broken ideas", slides:[], ideaSlides:[{id:"x", title:"Card", body:"Body"}]}
+  ];
+  for (const draft of invalid) {
+    await assert.rejects(
+      collectMissingCloudProjects([], [remote(idA)],
+        async id => ({...remote(id), draft})),
+      /некорректный проект/,
+      "corrupted cloud data must be rejected before browser persistence"
+    );
+  }
+});
+
+test("legacy outline clouds without ideaSlides can still be restored", async () => {
+  const oldDraft = {
+    topic:"Older version", source:"Legacy text", slides: [
+      {id:"cover", role:"cover", eyebrow:"Intro", title:"Old carousel", body:"Old body"}
+    ]
+  };
+  const result = await collectMissingCloudProjects([], [remote(idB)],
+    async id => ({...remote(id), draft:oldDraft}));
+  assert.equal(result.copied, 1);
+  assert.equal(result.incoming[0].draft.topic, "Older version");
+  assert.equal(result.incoming[0].draft.slides[0].title, "Old carousel");
+});

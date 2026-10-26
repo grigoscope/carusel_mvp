@@ -129,11 +129,16 @@ export default function App() {
   const picture = selected?.image && selected.imageMode !== "background"
     ? illustrationBounds(selected, dimensions.width, dimensions.height, imageForBounds)
     : null;
-  const selectionStyle = picture ? {
-    left: (picture.x / dimensions.width * 100) + "%",
-    top: (picture.y / dimensions.height * 100) + "%",
-    width: (picture.width / dimensions.width * 100) + "%",
-    height: (picture.height / dimensions.height * 100) + "%"
+  const pictureVisualBounds = picture && (selected?.imageRotation ?? 0) % 180 !== 0
+    ? {x:picture.x+(picture.width-picture.height)/2,
+       y:picture.y+(picture.height-picture.width)/2,
+       width:picture.height,height:picture.width}
+    : picture;
+  const selectionStyle = pictureVisualBounds ? {
+    left: (pictureVisualBounds.x / dimensions.width * 100) + "%",
+    top: (pictureVisualBounds.y / dimensions.height * 100) + "%",
+    width: (pictureVisualBounds.width / dimensions.width * 100) + "%",
+    height: (pictureVisualBounds.height / dimensions.height * 100) + "%"
   } : undefined;
   const canvasContext = previewRef.current?.getContext("2d");
   const textLayout = selected && canvasContext
@@ -881,8 +886,13 @@ export default function App() {
     const point = pointerLocation(event);
     if (selected.image && selected.imageMode !== "background" && loadedArtworkRef.current) {
       const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-      if (point.x >= bounds.x && point.x <= bounds.x + bounds.width &&
-          point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
+      const visual = (selected.imageRotation ?? 0) % 180 !== 0
+        ? {x:bounds.x+(bounds.width-bounds.height)/2,
+           y:bounds.y+(bounds.height-bounds.width)/2,
+           width:bounds.height,height:bounds.width}
+        : bounds;
+      if (point.x >= visual.x && point.x <= visual.x + visual.width &&
+          point.y >= visual.y && point.y <= visual.y + visual.height) {
         setArtworkSelected(true);
         setTextSelected(null);
         setEditingText(null);

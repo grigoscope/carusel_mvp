@@ -110,7 +110,8 @@ export function drawSlide(
   handle: string,
   illustration?: HTMLImageElement,
   dimensionsOverride?: { width: number; height: number },
-  hiddenEditingBlock?: "eyebrow" | "title" | "body"
+  hiddenEditingBlock?: "eyebrow" | "title" | "body",
+  hiddenFloatingTextId?: string
 ): void {
   const { width, height } = dimensionsOverride || canvasDimensions(platform);
   canvas.width = width;
@@ -177,6 +178,15 @@ export function drawSlide(
   if (hiddenEditingBlock !== "body") drawRichText(ctx, slide.body, layout.body.x,
     layout.body.baseline, layout.body.width, layout.body.fontSize,
     layout.body.lineHeight, layout.body.maxLines, layout.body.weight);
+  for (const note of slide.floatingTexts ?? []) {
+    if (note.id === hiddenFloatingTextId) continue;
+    ctx.fillStyle = p.foreground;
+    const fontSize = 32 * note.fontScale;
+    const lineHeight = fontSize * 1.28;
+    drawRichText(ctx, note.text, note.x * width, note.y * height,
+      Math.min(note.width * width, width - note.x * width),
+      fontSize, lineHeight, 100, 400);
+  }
   if (bounds && illustration) {
     // PNG/WEBP transparency stays visible. Do not 'cover' crop screenshots,
     // add decorative frames, or stretch charts to fit an arbitrary rectangle.

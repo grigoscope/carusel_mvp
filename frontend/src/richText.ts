@@ -9,13 +9,15 @@ export interface RichSpan {
   strike: boolean;
   underline: boolean;
   code: boolean;
+  scale: number;
 }
 export type RichMeasureContext = Pick<CanvasRenderingContext2D, "measureText" | "font">;
-const emptyStyle = {bold:false, italic:false, strike:false, underline:false, code:false};
+const emptyStyle = {bold:false, italic:false, strike:false, underline:false, code:false, scale:1};
 
 export function parseInlineMarkdown(value: string): RichSpan[] {
   const spans: RichSpan[] = [];
   const style = {...emptyStyle};
+  const sizeStack: number[] = [];
   const opened: Partial<Record<"bold" | "italic" | "strike" | "underline" | "code",string>> = {};
   let buffer = "";
   const flush = () => {
@@ -23,6 +25,13 @@ export function parseInlineMarkdown(value: string): RichSpan[] {
     buffer = "";
   };
   for (let i=0; i<value.length;) {
+    const openSize = value.slice(i).match(/^\[\[s:(0\.[5-9]|1(?:\.[0-9])?|2(?:\.0)?)\]\]/);
+    if (openSize) {
+      flush(); sizeStack.push(style.scale); style.scale = Number(openSize[1]); i += openSize[0].length; continue;
+    }
+    if (value.startsWith("[[/s]]",i) && sizeStack.length) {
+      flush(); style.scale = sizeStack.pop()!; i += 6; continue;
+    }
     if (value[i] === "\\" && i+1 < value.length && "*_~`\\".includes(value[i+1])) {
       buffer += value[i+1]; i+=2; continue;
     }
@@ -57,7 +66,7 @@ export function parseInlineMarkdown(value: string): RichSpan[] {
 
 export function fontForSpan(size: number, weight: number, span: RichSpan): string {
   const bold = span.bold || weight >= 650;
-  return `${span.italic ? "italic " : ""}${bold ? 800 : weight} ${size}px ${span.code ? "monospace" : "Arial, sans-serif"}`;
+  return `${span.italic ? "italic " : ""}${bold ? 800 : weight} ${Math.round(size * (span.scale || 1))}px ${span.code ? "monospace" : "Arial, sans-serif"}`;
 }
 
 export interface RichLine { spans: RichSpan[]; width: number; }

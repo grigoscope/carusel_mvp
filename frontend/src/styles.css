@@ -1726,3 +1726,23 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   background:#f4e8de;color:#664532;border:0;border-radius:5px;
   padding:5px 7px;cursor:pointer;font-size:12px;
 }
+
+.page-number-editor {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  flex-wrap:wrap;
+  margin:10px auto;
+}
+.page-number-editor label {font-size:12px;font-weight:700;color:var(--text-muted,#79685c)}
+.page-number-editor input {
+  width:135px;max-width:48vw;padding:8px 10px;
+  border:1px solid #decab9;border-radius:8px;
+  background:#fffdf8;color:#51362b;font-size:13px;
+}
+.page-number-editor button {
+  border:1px solid #decab9;border-radius:8px;
+  background:#f4e8de;color:#654530;padding:8px 11px;cursor:pointer;
+}
+.page-number-editor button:disabled {opacity:.45;cursor:default}

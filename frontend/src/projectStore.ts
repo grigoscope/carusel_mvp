@@ -93,6 +93,7 @@ export function sanitizeDraft(value: unknown): Draft {
         ? Math.max(0, Math.min(1, item.imageY)) : undefined,
       imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
         ? Math.max(IMAGE_SCALE_MIN, Math.min(IMAGE_SCALE_MAX, item.imageScale)) : undefined,
+      pageLabel: typeof item.pageLabel === "string" ? item.pageLabel.slice(0,40) : undefined,
       imageRotation: typeof item.imageRotation === "number" && Number.isFinite(item.imageRotation)
         ? ((Math.round(item.imageRotation) % 360) + 360) % 360 : undefined,
       imageFlipX: item.imageFlipX === true,

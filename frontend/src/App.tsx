@@ -718,6 +718,8 @@ export default function App() {
     if (!field) return;
     selectedTextRange.current = {key, start: field.selectionStart, end: field.selectionEnd};
     setTextSelected(key);
+    setSelectedFloatingId(null);
+    setEditingFloatingId(null);
     setArtworkSelected(false);
   }
 
@@ -895,6 +897,8 @@ export default function App() {
           point.y >= visual.y && point.y <= visual.y + visual.height) {
         setArtworkSelected(true);
         setTextSelected(null);
+        setSelectedFloatingId(null);
+        setEditingFloatingId(null);
         setEditingText(null);
         beginGesture();
         draggingRef.current = {
@@ -913,6 +917,8 @@ export default function App() {
     if (field && textLayout) {
       selectedTextRange.current = null;
       setTextSelected(field);
+      setSelectedFloatingId(null);
+      setEditingFloatingId(null);
       setArtworkSelected(false);
       const rect=textLayout[field];
       beginGesture();

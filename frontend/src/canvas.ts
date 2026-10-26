@@ -180,7 +180,12 @@ export function drawSlide(
   if (bounds && illustration) {
     // PNG/WEBP transparency stays visible. Do not 'cover' crop screenshots,
     // add decorative frames, or stretch charts to fit an arbitrary rectangle.
-    ctx.drawImage(illustration, bounds.x, bounds.y, bounds.width, bounds.height);
+    ctx.save();
+    ctx.translate(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    ctx.rotate((slide.imageRotation ?? 0) * Math.PI / 180);
+    ctx.scale(slide.imageFlipX ? -1 : 1, slide.imageFlipY ? -1 : 1);
+    ctx.drawImage(illustration, -bounds.width / 2, -bounds.height / 2, bounds.width, bounds.height);
+    ctx.restore();
   }
 
   ctx.strokeStyle = p.muted;

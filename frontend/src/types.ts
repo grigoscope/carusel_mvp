@@ -44,6 +44,8 @@ export interface Slide {
   imageFlipX?: boolean;
   imageFlipY?: boolean;
   floatingTexts?: FloatingText[];
+  /** Custom text in the page counter; omit to use automatic numbering. */
+  pageLabel?: string;
   textBlocks?: TextBlockPlacements;
 }
 

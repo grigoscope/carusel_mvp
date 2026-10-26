@@ -209,6 +209,6 @@ export function drawSlide(
   ctx.font = "bold 23px Arial, sans-serif";
   ctx.fillText(handle.trim().slice(0, 36) || "SwipeLab", pad, height - 83);
   ctx.textAlign = "right";
-  ctx.fillText(`${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`, width - pad, height - 83);
+  ctx.fillText(slide.pageLabel ?? `${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`, width - pad, height - 83);
   ctx.textAlign = "left";
 }

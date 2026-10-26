@@ -18,6 +18,10 @@ echo "==> Checking deployment scripts syntax"
 while IFS= read -r -d '' file; do
   bash -n "${file}"
 done < <(find "${ROOT}/scripts" "${ROOT}/.githooks" -type f \( -name '*.sh' -o -name 'pre-push' \) -print0)
+sh -n "${ROOT}/scripts/deploy/entrypoint.sh"
+
+echo "==> Testing staging smoke and image packaging contracts"
+"${PYTHON_BIN}" -m unittest discover -s "${ROOT}/scripts/tests" -p 'test_*.py'
 
 echo "==> Python dependencies / backend tests"
 if [[ ! -x "${ROOT}/backend/.venv/bin/python" ]]; then
@@ -43,6 +47,7 @@ echo "==> Frontend dependencies / TypeScript / production build"
   npm run test:platforms
   npm run test:images
   npm run test:projects
+  npm run test:lifecycle
   npm run test:backup
   npm run test:richtext
   npm run test:history

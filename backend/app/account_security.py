@@ -5,12 +5,16 @@ persisted in throttle keys. All authentication flows are opt-in.
 """
 import hashlib
 import hmac
+import json
+import logging
 import os
 import secrets
 import smtplib
 import ssl
 from email.message import EmailMessage
 from urllib.parse import quote
+from urllib.request import Request as UrlRequest, urlopen
+from urllib.error import HTTPError, URLError
 
 from fastapi import HTTPException, Request
 from sqlalchemy import case, delete, select
@@ -21,6 +25,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from .auth_service import normalized_email, token_hash
 from .database import Account, AccountActionToken, AuthThrottle, utc_timestamp
 
+logger = logging.getLogger(__name__)
+
 VERIFY_TTL = 24 * 60 * 60
 RESET_TTL = 30 * 60
 LIMITS = {
@@ -30,6 +36,7 @@ LIMITS = {
     "recovery": (3, 60 * 60, 12),
     "verify": (15, 15 * 60, 40),
     "reset": (10, 15 * 60, 40),
+    "premium_request": (3, 60 * 60, 12),
 }
 
 
@@ -97,15 +104,36 @@ def smtp_ready() -> bool:
     return True
 
 
+
+def resend_ready() -> bool:
+    """HTTPS email on providers that block SMTP egress, e.g. Render Free."""
+    token = os.getenv("CARUSEL_RESEND_API_KEY", "")
+    sender = os.getenv("CARUSEL_EMAIL_FROM", "").strip()
+    url = os.getenv("CARUSEL_APP_PUBLIC_URL", "")
+    return (token.startswith("re_") and len(token) >= 12
+            and bool(sender) and "@" in sender
+            and bool(url)
+            and (os.getenv("CARUSEL_ENV") != "production" or url.startswith("https://")))
+
+
+def email_ready() -> bool:
+    provider = os.getenv("CARUSEL_EMAIL_PROVIDER", "smtp").strip().lower()
+    if provider == "resend":
+        return resend_ready()
+    if provider == "smtp":
+        return smtp_ready()
+    return False
+
+
 def production_auth_ready() -> bool:
-    """Explicit DB/SMTP/host preparation, evaluated before advertising accounts."""
+    """Explicit DB/email-provider/host preparation before advertising accounts."""
     if os.getenv("CARUSEL_ENV") != "production":
         return True
     url = os.getenv("CARUSEL_APP_PUBLIC_URL", "").rstrip("/")
     origins = {origin.strip().rstrip("/") for origin in
                os.getenv("CARUSEL_TRUSTED_ORIGINS", "").split(",") if origin.strip()}
     return (
-        smtp_ready()
+        email_ready()
         and bool(url)
         and url in origins
         and os.getenv("CARUSEL_DATABASE_URL", "").startswith("postgresql+psycopg://")
@@ -122,24 +150,124 @@ def public_url() -> str:
     return url
 
 
+def _resend_http_error_category(error: HTTPError) -> str:
+    """Classify known Resend errors without logging provider-provided text.
+
+    Resend messages may include email addresses or other untrusted content.
+    Read only a bounded response body and return a fixed category string.
+    """
+    stream = getattr(error, "fp", None)
+    if stream is None:
+        return "missing_response_body"
+    try:
+        payload = stream.read(4096)
+        data = json.loads(payload)
+    except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        return "unreadable_response_body"
+    if not isinstance(data, dict):
+        return "unknown_response_format"
+    message = data.get("message", "")
+    if not isinstance(message, str):
+        return "unknown_response_format"
+    normalized = message.casefold()
+    if "testing emails" in normalized and ("only" in normalized or "own email" in normalized):
+        return "test_sender_restriction"
+    if "domain" in normalized and "not verified" in normalized:
+        return "sender_domain_not_verified"
+    if "api key" in normalized and any(
+        word in normalized for word in ("permission", "restricted", "not allowed", "unauthorized")
+    ):
+        return "api_key_permission"
+    if "account" in normalized and any(
+        word in normalized for word in ("suspended", "restricted", "under review", "not approved")
+    ):
+        return "account_restricted"
+    if "sender" in normalized and any(
+        word in normalized for word in ("not allowed", "not authorized", "restricted")
+    ):
+        return "sender_restricted"
+    if "quota" in normalized or "rate limit" in normalized:
+        return "provider_rate_limit"
+
+    # Only allowlisted, fixed names; never log raw provider response fields.
+    name = data.get("name")
+    known_names = {
+        "validation_error", "authorization_error", "restricted_api_key",
+        "authentication_error", "rate_limit_exceeded",
+    }
+    if isinstance(name, str) and name in known_names:
+        return "other_" + name
+    return "unknown_provider_rejection"
+
+
+def _send_resend_email(address: str, subject: str, body: str) -> None:
+    """Send actual transactional email over HTTPS, with no token/key in logs."""
+    payload = json.dumps({
+        "from": os.environ["CARUSEL_EMAIL_FROM"],
+        "to": [address],
+        "subject": subject,
+        "text": body,
+    }, ensure_ascii=False).encode("utf-8")
+    request = UrlRequest(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={
+            "Authorization": "Bearer " + os.environ["CARUSEL_RESEND_API_KEY"],
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            # Cloudflare can reject urllib's default Python-urllib/* signature (1010).
+            "User-Agent": "SwipeLab/1.0 (+https://swipelab.site)",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=12) as response:
+            if response.status not in (200, 201):
+                # Only the numeric status is safe to log, never response bodies.
+                logger.warning("Resend delivery failed: unexpected_http_status=%d", response.status)
+                raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить")
+    except HTTPError as error:
+        # No raw response, email, token, URLs or headers are ever logged.
+        category = _resend_http_error_category(error)
+        logger.warning("Resend delivery failed: http_status=%d provider_reason=%s",
+                       error.code, category)
+        raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить") from None
+    except (URLError, OSError, ValueError, TimeoutError) as error:
+        # Reasons may contain credentials or sensitive request details. Log only
+        # exception *types*, which distinguish TLS/DNS/timeout/network failures.
+        reason = getattr(error, "reason", None)
+        logger.warning("Resend delivery failed: transport=%s reason_type=%s",
+                       type(error).__name__,
+                       type(reason).__name__ if reason is not None else "none")
+        raise HTTPException(status_code=503, detail="Письмо пока не удалось отправить") from None
+
+
 def send_account_email(address: str, purpose: str, token: str) -> None:
-    """SMTP is mandatory; never fake a successful send."""
-    if not smtp_ready():
+    """Real delivery via explicitly configured SMTP or Resend HTTPS API."""
+    if not email_ready():
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     base = public_url()
     if purpose == "verify":
         subject, title, fragment = ("Подтверждение почты SwipeLab",
                                     "Подтвердите почту для SwipeLab", "verify-email")
-    else:
+    elif purpose == "reset":
         subject, title, fragment = ("Сброс пароля SwipeLab",
                                     "Для смены пароля SwipeLab", "reset-password")
+    else:
+        raise ValueError("Unknown email action")
     link = base + "/#" + fragment + "=" + quote(token, safe="")
+    body = title + ":\n\n" + link + "\n\n" + (
+        "Если вы не запрашивали письмо, просто проигнорируйте его.\n"
+    )
+    if os.getenv("CARUSEL_EMAIL_PROVIDER", "smtp").strip().lower() == "resend":
+        _send_resend_email(address, subject, body)
+        return
+
     msg = EmailMessage()
     msg["To"] = address
     msg["From"] = os.environ["CARUSEL_SMTP_FROM"]
     msg["Subject"] = subject
-    msg.set_content(title + ":\n\n" + link + "\n\n"
-                    + "Если вы не запрашивали письмо, просто проигнорируйте его.\n")
+    msg.set_content(body)
     host = os.environ["CARUSEL_SMTP_HOST"]
     port = int(os.getenv("CARUSEL_SMTP_PORT", "465"))
     username = os.getenv("CARUSEL_SMTP_USER")

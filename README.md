@@ -81,6 +81,29 @@ bash scripts/publish-pi.sh
 
 Сервис работает через systemd на 127.0.0.1:18787, а Nginx может проксировать запросы к нему. Существующую настройку Nginx нужно проверить до изменения: [Полная инструкция по Raspberry Pi и Nginx](docs/raspberry-pi.md).
 
+## Тестовый хостинг с аккаунтами (Render + Neon + Resend)
+
+Подготовлен многоступенчатый `Dockerfile`: React собирается отдельно, FastAPI раздаёт
+frontend и API с одного HTTPS-домена. Секреты, локальные БД и `.env` в Docker-образ
+не попадают. Staging-миграции Alembic запускаются **только** при двух отдельных
+флагах `CARUSEL_DEPLOYMENT_STAGE=staging` и `CARUSEL_MIGRATE_ON_START=1`,
+в обычном запуске они выключены.
+
+См. [инструкцию Render + Neon + Resend](docs/render-neon-resend-staging.md) по
+подключению приватного GitHub-репозитория, бесплатного Render, Neon PostgreSQL,
+HTTPS-отправке писем и тестам регистрации. Для Koyeb сохранена отдельная
+[инструкция](docs/koyeb-neon-staging.md).
+До настройки PostgreSQL, email и HTTPS регистрация отключена; Raspberry
+остаётся на прежнем способе публикации через `deploy/raspberry`.
+
+После старта staging доступны неразрушающие проверки:
+
+```bash
+python3 scripts/smoke-staging.py https://YOUR-APP.koyeb.app --auth off
+# после включения реальной авторизации и SMTP:
+python3 scripts/smoke-staging.py https://YOUR-APP.koyeb.app --auth on
+```
+
 ## Структура
 
 - backend/app/models.py: типизированный контракт запросов.

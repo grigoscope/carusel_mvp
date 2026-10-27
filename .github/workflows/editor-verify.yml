@@ -28,3 +28,4 @@ jobs:
       - run: npm run test:projects
       - run: npm run test:backup
       - run: npm run test:themes
+      - run: npm run test:backgrounds

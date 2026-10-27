@@ -20,7 +20,7 @@ import {
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
 import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
-import { applyBackground, removeBackground, backgroundAssetBytes, type BackgroundScope } from "./backgrounds";
+import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
 import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
@@ -1048,6 +1048,13 @@ export default function App() {
       const nextAssets={...(draft.backgroundAssets ?? {}),[id]:source};
       const byteCount=Object.values(nextAssets).reduce((sum,image)=>sum+image.length,0);
       if (byteCount > 8_000_000) throw new Error("Лимит фонов проекта: 8 МБ.");
+      const candidate = {
+        ...draft,backgroundAssets:nextAssets,designBackgroundId:id,
+        slides:draft.slides.map(slide=>({...slide,backgroundId:id}))
+      };
+      if (!cloudDraftFits(candidate)) throw new Error(
+        "Фон не добавлен: проект превысит лимит 4,5 МБ для облачного сохранения."
+      );
       setDraft(old => ({
         ...old,
         backgroundAssets:{...(old.backgroundAssets ?? {}),[id]:source},
@@ -1093,6 +1100,10 @@ export default function App() {
       pendingBackground.source,scope);
     if (backgroundAssetBytes(next) > 8_000_000) {
       setError("Для фоновых изображений достигнут лимит проекта (8 МБ).");
+      return;
+    }
+    if (!cloudDraftFits(next)) {
+      setError("Фон не добавлен: проект превысит лимит 4,5 МБ для облачного сохранения.");
       return;
     }
     setDraft(old => applyBackground(old,pendingBackground.slideId,

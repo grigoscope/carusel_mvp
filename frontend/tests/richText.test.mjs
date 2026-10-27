@@ -103,3 +103,15 @@ test("Canvas text rendering never invents ellipses even when a line limit is rea
   const rect=computeSlideTextLayout(ctx(),many,1080,1350).body;
   assert.ok(rect.maxLines>5,"body is no longer limited by remaining vertical space");
 });
+
+test("underlining and selected-span font sizing preserve surrounding text",()=>{
+  const input="Обычный ++подчёркнутый++ и [[s:1.2]]большой[[/s]] текст";
+  const spans=parseInlineMarkdown(input);
+  assert.equal(spans.map(span=>span.text).join(""),"Обычный подчёркнутый и большой текст");
+  assert.ok(spans.some(span=>span.underline && span.text==="подчёркнутый"));
+  assert.ok(spans.some(span=>span.scale===1.2 && span.text==="большой"));
+  assert.ok(spans.some(span=>span.scale===1 && span.text===" текст"));
+  const render=ctx();
+  drawRichText(render,input,10,100,900,25,35,5);
+  assert.ok(render.drawn.some(span=>span.text==="большой" && span.font.includes("30px")));
+});

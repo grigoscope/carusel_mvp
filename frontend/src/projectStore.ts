@@ -1,3 +1,4 @@
+import { isFontId } from "./fontCatalog.js";
 import type { Language, Platform, Slide, ThemeName } from "./types";
 import { newIdeaSlides, validateIdeaSlides, legacyOutlineToCards } from "./ideaComposer.js";
 import { IMAGE_SCALE_MIN, IMAGE_SCALE_MAX, TEXT_FONT_MIN, TEXT_FONT_MAX } from "./editorSizing.js";
@@ -18,6 +19,10 @@ export interface Draft {
   theme: ThemeName;
   handle: string;
   slides: Slide[];
+  /** Background data URLs stored once and referenced by slide backgroundId. */
+  backgroundAssets?: Record<string, string>;
+  /** Default background selected in the design step, shared by generated slides. */
+  designBackgroundId?: string;
   /** Kept as a fixed value to read/write legacy local projects safely. */
   compositionMode: "cards";
   ideaSlides: Slide[];
@@ -69,6 +74,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function sanitizeDraft(value: unknown): Draft {
   const base = emptyDraft();
   if (!isObject(value)) return base;
+  const backgroundAssets: Record<string,string> = {};
+  if (isObject(value.backgroundAssets)) {
+    let totalBytes = 0;
+    for (const [id,source] of Object.entries(value.backgroundAssets).slice(0,20)) {
+      if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id) || typeof source !== "string" ||
+        source.length > 1_600_000 ||
+        !(source.startsWith("data:image/png;base64,") ||
+          source.startsWith("data:image/jpeg;base64,"))) continue;
+      if (totalBytes + source.length > 8_000_000) break;
+      backgroundAssets[id] = source;
+      totalBytes += source.length;
+    }
+  }
   const slides = Array.isArray(value.slides)
     ? value.slides.filter((item): item is Record<string, unknown> => (
       isObject(item) && typeof item.id === "string" &&
@@ -86,6 +104,10 @@ export function sanitizeDraft(value: unknown): Draft {
         (item.image.startsWith("data:image/jpeg;base64,") ||
          item.image.startsWith("data:image/png;base64,")) &&
         item.image.length <= 1_600_000 ? item.image : undefined,
+      backgroundId: typeof item.backgroundId === "string" && backgroundAssets[item.backgroundId]
+        ? item.backgroundId : undefined,
+      handleFont: isFontId(item.handleFont) ? item.handleFont : undefined,
+      pageFont: isFontId(item.pageFont) ? item.pageFont : undefined,
       imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const,
       imageX: typeof item.imageX === "number" && Number.isFinite(item.imageX)
         ? Math.max(0, Math.min(1, item.imageX)) : undefined,
@@ -93,6 +115,26 @@ export function sanitizeDraft(value: unknown): Draft {
         ? Math.max(0, Math.min(1, item.imageY)) : undefined,
       imageScale: typeof item.imageScale === "number" && Number.isFinite(item.imageScale)
         ? Math.max(IMAGE_SCALE_MIN, Math.min(IMAGE_SCALE_MAX, item.imageScale)) : undefined,
+      pageLabel: typeof item.pageLabel === "string" ? item.pageLabel.slice(0,40) : undefined,
+      imageRotation: typeof item.imageRotation === "number" && Number.isFinite(item.imageRotation)
+        ? ((Math.round(item.imageRotation) % 360) + 360) % 360 : undefined,
+      imageFlipX: item.imageFlipX === true,
+      imageFlipY: item.imageFlipY === true,
+      floatingTexts: Array.isArray(item.floatingTexts)
+        ? item.floatingTexts.filter(isObject).slice(0, 20).map((note,index) => {
+            const clamp = (value: unknown, fallback: number, min: number, max: number) =>
+              typeof value === "number" && Number.isFinite(value)
+                ? Math.max(min,Math.min(max,value)) : fallback;
+            return {
+              id: typeof note.id === "string" ? note.id.slice(0,100) : "text-" + index,
+              text: typeof note.text === "string" ? note.text.slice(0,1500) : "",
+              x: clamp(note.x,.15,0,.9),
+              y: clamp(note.y,.35,.03,.94),
+              width: clamp(note.width,.6,.15,.9),
+              fontScale: clamp(note.fontScale,1,.5,3),
+              font: isFontId(note.font) ? note.font : undefined
+            };
+          }) : undefined,
       textBlocks: isObject(item.textBlocks)
         ? Object.fromEntries((["title", "body", "eyebrow"] as const).flatMap(key => {
             const entry = item.textBlocks as Record<string, unknown>;
@@ -105,7 +147,8 @@ export function sanitizeDraft(value: unknown): Draft {
               x: bounded(config.x, .08, 0, .95),
               y: bounded(config.y, .25, .03, .94),
               width: bounded(config.width, .65, .16, .92),
-              fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX)
+              fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX),
+              ...(isFontId(config.font) ? {font:config.font} : {})
             }]] as const;
           }))
         : undefined
@@ -153,7 +196,10 @@ export function sanitizeDraft(value: unknown): Draft {
           typeof value.closingBody === "string" ? value.closingBody : base.closingBody,
           createLocalId
         ),
-    slides
+    slides,
+    backgroundAssets,
+    designBackgroundId: typeof value.designBackgroundId === "string" && backgroundAssets[value.designBackgroundId]
+      ? value.designBackgroundId : undefined
   };
 }
 

@@ -1691,3 +1691,178 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 @media(prefers-reduced-motion:reduce) {
  .premium-request-button {transition:none}
 }
+
+/* Compact four-way movement pad for selected canvas objects. */
+.selection-nudge {
+  position: absolute;
+  z-index: 11;
+  right: -24px;
+  top: 50%;
+  transform: translate(100%, -50%);
+  display: grid;
+  grid-template-columns: repeat(3, 25px);
+  grid-template-rows: repeat(3, 25px);
+  gap: 1px;
+  padding: 4px;
+  background: #fffdf8;
+  border: 1px solid #decab9;
+  border-radius: 9px;
+  box-shadow: 0 4px 14px #3c241e29;
+  pointer-events: auto;
+}
+.selection-nudge button {
+  padding: 0;
+  min-width: 25px;
+  min-height: 25px;
+  border: 0;
+  border-radius: 5px;
+  background: #f4e8de;
+  color: #654530;
+  cursor: pointer;
+  font-size: 15px;
+}
+.selection-nudge button:first-child { grid-column: 2; grid-row: 1; }
+.selection-nudge button:nth-child(2) { grid-column: 1; grid-row: 2; }
+.selection-nudge button:nth-child(3) { grid-column: 3; grid-row: 2; }
+.selection-nudge button:nth-child(4) { grid-column: 2; grid-row: 3; }
+.selection-nudge button:hover { background: #e6cbb7; }
+
+.floating-note-hit, .floating-note-editor {
+  position:absolute;
+  z-index:6;
+  box-sizing:border-box;
+  padding:0;
+  border:0;
+  text-align:left;
+  white-space:pre-wrap;
+  overflow-wrap:break-word;
+  font-family:Arial,sans-serif;
+  font-weight:400;
+  line-height:1.28;
+}
+.floating-note-hit {
+  background:transparent;
+  color:transparent;
+  cursor:text;
+  overflow:hidden;
+}
+.floating-note-hit:focus-visible {outline:2px dashed #bb7e58;outline-offset:2px}
+.floating-note-editor {
+  border:1px dashed #b37e56;
+  outline:1px solid #fffdf6;
+  resize:vertical;
+  min-height:2.5em;
+  overflow:auto;
+}
+.floating-note-controls {
+  position:absolute;
+  z-index:12;
+  bottom:9px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  flex-wrap:wrap;
+  gap:3px;
+  max-width:calc(100% - 12px);
+  padding:5px;
+  border-radius:9px;
+  background:#fffdf8;
+  box-shadow:0 5px 20px #33221655;
+}
+.floating-note-controls button {
+  background:#f4e8de;color:#664532;border:0;border-radius:5px;
+  padding:5px 7px;cursor:pointer;font-size:12px;
+}
+
+.page-number-editor {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  flex-wrap:wrap;
+  margin:10px auto;
+}
+.page-number-editor label {font-size:12px;font-weight:700;color:var(--text-muted,#79685c)}
+.page-number-editor input {
+  width:135px;max-width:48vw;padding:8px 10px;
+  border:1px solid #decab9;border-radius:8px;
+  background:#fffdf8;color:#51362b;font-size:13px;
+}
+.page-number-editor button {
+  border:1px solid #decab9;border-radius:8px;
+  background:#f4e8de;color:#654530;padding:8px 11px;cursor:pointer;
+}
+.page-number-editor button:disabled {opacity:.45;cursor:default}
+
+
+/* Editable full-slide background. Overlay does not steal canvas pointer events. */
+.background-file-input {position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.background-selection-outline {
+  position:absolute;inset:0;z-index:7;
+  border:3px dashed #dc9e6d;
+  box-shadow:inset 0 0 0 2px #fffdf9;
+  pointer-events:none;
+}
+.background-selection-tools {
+  position:absolute;right:8px;top:8px;
+  max-width:calc(100% - 16px);
+  display:flex;align-items:center;gap:5px;flex-wrap:wrap;
+  border-radius:10px;padding:5px;
+  background:#fffcf6;color:#644b3b;
+  box-shadow:0 6px 20px #2b201d40;
+  pointer-events:auto;
+}
+.background-selection-tools span {font-size:11px;font-weight:800;padding:2px 6px}
+.background-selection-tools button,
+.footer-font-toolbar button {
+  border:0;border-radius:7px;padding:7px 9px;
+  background:#efe0d1;color:#513a2b;font-weight:700;
+  font-size:11px;cursor:pointer;
+}
+.background-selection-tools button:disabled {opacity:.5;cursor:wait}
+.background-upload-backdrop {
+  position:fixed;inset:0;z-index:250;
+  display:grid;place-items:center;
+  padding:16px;background:#17131cb8;
+}
+.background-upload-dialog {
+  background:#fffcf7;color:#453429;
+  border:1px solid #dfcab8;
+  border-radius:18px;
+  box-shadow:0 20px 70px #24171177;
+  padding:24px;max-width:460px;width:100%;
+}
+.background-upload-dialog h2 {margin:0 0 9px;font-size:21px}
+.background-upload-dialog p {font-size:13px;line-height:1.5}
+.background-dialog-actions {display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}
+.background-dialog-actions button {
+  border:1px solid #d8bda6;border-radius:10px;
+  background:#f7e8dc;color:#523c2c;padding:11px 13px;
+  font-weight:750;cursor:pointer;
+}
+.background-dialog-actions button:first-child {background:#684a3c;color:white;border-color:#684a3c}
+.text-floating-toolbar select, .floating-note-controls select,
+.footer-font-toolbar select {
+  max-width:132px;min-height:28px;
+  background:#fffdf9;color:#654737;
+  border:1px solid #dcc7b5;border-radius:7px;
+  font-size:12px;padding:3px 5px;cursor:pointer;
+}
+.text-floating-toolbar {flex-wrap:wrap;max-width:min(400px,92vw);white-space:normal}
+.floating-note-controls label {display:flex;align-items:center;font-size:11px;font-weight:700}
+.footer-font-toolbar {
+  position:absolute;z-index:10;bottom:4px;
+  display:flex;gap:5px;align-items:center;flex-wrap:wrap;
+  max-width:calc(100% - 10px);
+  padding:5px;background:#fffdf9;
+  border-radius:9px;box-shadow:0 5px 20px #25180e44;
+  pointer-events:auto;
+}
+.footer-font-handle {left:4px}
+.footer-font-page {right:4px}
+.footer-font-toolbar label {font-size:11px;font-weight:750;color:#634631}
+@media(max-width:600px) {
+  .background-selection-tools {gap:2px}
+  .background-selection-tools button {padding:5px}
+  .footer-font-toolbar label {display:none}
+}

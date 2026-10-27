@@ -360,3 +360,11 @@ test("search and duplication use custom dashboard name without editing cover", (
   assert.equal(copy.draft.topic,"Заголовок слайда");
   assert.notEqual(copy.id,renamed.id);
 });
+
+test("custom page labels persist and legacy slides retain automatic numbering",()=>{
+  const base={id:"slide-1",order:1,role:"content",title:"Title",body:"Text",eyebrow:"Label"};
+  const draft=sanitizeDraft({...emptyDraft(),slides:[{...base,pageLabel:"Глава 1 / 5"}]});
+  assert.equal(draft.slides[0].pageLabel,"Глава 1 / 5");
+  assert.equal(sanitizeDraft({...emptyDraft(),slides:[base]}).slides[0].pageLabel,undefined);
+  assert.equal(sanitizeDraft({...emptyDraft(),slides:[{...base,pageLabel:"x".repeat(200)}]}).slides[0].pageLabel.length,40);
+});

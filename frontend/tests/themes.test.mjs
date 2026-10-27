@@ -24,7 +24,7 @@ function mockCanvas() {
       return { addColorStop(position, color) { stops.push([position, color]); } };
     },
     beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {}, fillText() {},
-    save() {}, restore() {}, roundRect() {}, clip() {}, drawImage(...args) { result.images++; result.drawnImages.push(args); },
+    save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, roundRect() {}, clip() {}, drawImage(...args) { result.images++; result.drawnImages.push(args); },
     measureText(text) { return { width: String(text).length * 10 }; }
   };
   return { canvas: { width: 0, height: 0, getContext() { return ctx; } }, result };
@@ -89,5 +89,40 @@ test("illustration preview and exports draw the uncropped full image at selectio
   const [source,x,y,width,height]=args;
   assert.equal(source,image);
   assert.ok(Math.abs(width/height - 2000/900)<1e-10);
-  assert.ok(width>0 && height>0 && x>=0 && y>=0);
+  // Rotated artwork is drawn at (-width/2, -height/2) after translating
+  // the Canvas origin to the image centre. Negative local coordinates are expected.
+  assert.ok(width>0 && height>0);
+  assert.ok(Math.abs(x + width/2)<1e-10);
+  assert.ok(Math.abs(y + height/2)<1e-10);
+});
+
+test("uploaded background fills slide without removing the inset illustration",()=>{
+  const photo={naturalWidth:1600,naturalHeight:900};
+  const inset={naturalWidth:720,naturalHeight:720};
+  const {canvas,result}=mockCanvas();
+  drawSlide(canvas,{...slide,imageMode:"illustration"},"instagram_portrait","paper",
+    0,3,"@demo",inset,undefined,undefined,undefined,photo);
+  assert.equal(result.images,2);
+  assert.equal(result.drawnImages[0][0],photo);
+  assert.equal(result.drawnImages[0].length,9,"background should cover the slide");
+  assert.equal(result.drawnImages[1][0],inset);
+  assert.equal(result.drawnImages[1].length,5,"inset illustration remains uncropped");
+});
+
+test("custom text font affects Canvas rendering including the footer",()=>{
+  const fonts=[];
+  const draw=mockCanvas();
+  const original=draw.canvas.getContext;
+  draw.canvas.getContext=()=>{
+    const ctx=original();
+    const oldFill=ctx.fillText;
+    ctx.fillText=function(text,x,y){fonts.push(this.font);oldFill.call(this,text,x,y)};
+    return ctx;
+  };
+  drawSlide(draw.canvas,{...slide,handleFont:"pt-serif",pageFont:"oswald",
+    textBlocks:{body:{x:.09,y:.59,width:.8,fontScale:1,font:"rubik"}}},
+    "instagram_portrait","paper",0,3,"@demo");
+  assert.ok(fonts.some(f=>f.includes("Rubik")));
+  assert.ok(fonts.some(f=>f.includes("PT Serif")));
+  assert.ok(fonts.some(f=>f.includes("Oswald")));
 });

@@ -963,14 +963,15 @@ export default function App() {
 
   function confirmBackground(scope: BackgroundScope): void {
     if (!pendingBackground) return;
-    const next = applyBackground(draft,pendingBackground.slideId,createLocalId(),
+    const assetId = createLocalId();
+    const next = applyBackground(draft,pendingBackground.slideId,assetId,
       pendingBackground.source,scope);
     if (backgroundAssetBytes(next) > 8_000_000) {
       setError("Для фоновых изображений достигнут лимит проекта (8 МБ).");
       return;
     }
     setDraft(old => applyBackground(old,pendingBackground.slideId,
-      Object.keys(next.backgroundAssets ?? {}).find(id=>!old.backgroundAssets?.[id]) ?? createLocalId(),
+      assetId,
       pendingBackground.source,scope));
     setPendingBackground(null);
     setBackgroundSelected(true);
@@ -1376,17 +1377,32 @@ export default function App() {
     }
   }
 
+  async function prepareSlideFonts(slide: Slide): Promise<void> {
+    await ensureFontsLoaded([
+      slide.textBlocks?.eyebrow?.font, slide.textBlocks?.title?.font, slide.textBlocks?.body?.font,
+      ...(slide.floatingTexts ?? []).map(note=>note.font), slide.handleFont,slide.pageFont
+    ]);
+  }
+
+  async function loadBackgroundForExport(slide: Slide): Promise<HTMLImageElement | undefined> {
+    const source = slide.backgroundId ? draft.backgroundAssets?.[slide.backgroundId] : undefined;
+    return source ? await loadSlideImage(source) : undefined;
+  }
+
   async function exportPng(): Promise<void> {
     if (!selected || exportBusy) return;
     setError("");
     try {
       const canvas = document.createElement("canvas");
       const artwork = selected.image ? await loadSlideImage(selected.image) : undefined;
-      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork, dimensions);
+      const background = await loadBackgroundForExport(selected);
+      await prepareSlideFonts(selected);
+      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork,
+        dimensions, undefined, undefined, background);
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
-    } catch {
-      setError("Не удалось скачать PNG.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось скачать PNG.");
     }
   }
 
@@ -1402,7 +1418,10 @@ export default function App() {
         setExportProgress("Готовим слайды: " + (index + 1) + " / " + slides.length);
         const canvas = document.createElement("canvas");
         const artwork = slides[index].image ? await loadSlideImage(slides[index].image!) : undefined;
-        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork, dimensions);
+        const background = await loadBackgroundForExport(slides[index]);
+        await prepareSlideFonts(slides[index]);
+        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle,
+          artwork, dimensions, undefined, undefined, background);
         const blob = await canvasToBlob(canvas, format === "zip" ? "image/png" : "image/jpeg");
         images.push(new Uint8Array(await blob.arrayBuffer()));
         canvas.width = 0;
@@ -1418,8 +1437,8 @@ export default function App() {
         downloadBlob(makePdf(images, dimensions.width, dimensions.height), name + ".pdf");
       }
       setNotice("Готово: " + slides.length + " слайдов в " + format.toUpperCase() + ".");
-    } catch {
-      setError("Не удалось скачать файл.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось скачать файл.");
     } finally {
       setExportProgress("");
       setExportBusy(null);

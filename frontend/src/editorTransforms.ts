@@ -1,7 +1,8 @@
 /** Shared editor geometry: the Canvas and its controls use the same transformations. */
 export interface Rectangle {x:number;y:number;width:number;height:number}
 export function normalizeAngle(value:number): number {
-  return ((Math.round(value * 10) / 10 % 360) + 360) % 360;
+  const tenths=Math.round(value*10);
+  return ((tenths % 3600 + 3600) % 3600) / 10;
 }
 export function rotationDelta(start:number,end:number):number {
   return ((end-start+540)%360)-180;

@@ -1,3 +1,4 @@
+import { fontFamilyFor } from "./fontCatalog.js";
 import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
 import { drawRichText } from "./richText.js";
@@ -111,7 +112,8 @@ export function drawSlide(
   illustration?: HTMLImageElement,
   dimensionsOverride?: { width: number; height: number },
   hiddenEditingBlock?: "eyebrow" | "title" | "body",
-  hiddenFloatingTextId?: string
+  hiddenFloatingTextId?: string,
+  backgroundImage?: HTMLImageElement
 ): void {
   const { width, height } = dimensionsOverride || canvasDimensions(platform);
   canvas.width = width;
@@ -130,7 +132,14 @@ export function drawSlide(
     ctx.fillStyle = p.background;
   }
   ctx.fillRect(0, 0, width, height);
-  if (illustration && slide.imageMode === "background") {
+  if (backgroundImage) {
+    // A real full-slide photo, behind decorations and all text.
+    ctx.save();
+    ctx.globalAlpha = .78;
+    drawCoverImage(ctx, backgroundImage, 0, 0, width, height);
+    ctx.restore();
+  } else if (illustration && slide.imageMode === "background") {
+    // Preserve the original legacy faded-background behavior.
     ctx.save();
     ctx.globalAlpha = 0.24;
     drawCoverImage(ctx, illustration, 0, 0, width, height);
@@ -163,21 +172,21 @@ export function drawSlide(
   ctx.fillRect(pad, 76, 44, 9);
   if (hiddenEditingBlock !== "eyebrow") drawRichText(ctx, (slide.eyebrow || "SWIPELAB").toUpperCase(), layout.eyebrow.x,
     layout.eyebrow.baseline, layout.eyebrow.width, layout.eyebrow.fontSize,
-    layout.eyebrow.lineHeight, layout.eyebrow.maxLines, layout.eyebrow.weight);
+    layout.eyebrow.lineHeight, layout.eyebrow.maxLines, layout.eyebrow.weight, layout.eyebrow.fontFamily);
 
   ctx.fillStyle = p.foreground;
   const titleEnd = hiddenEditingBlock === "title"
     ? layout.title.baseline + layout.title.height
     : drawRichText(ctx, slide.title || "Без заголовка", layout.title.x,
         layout.title.baseline, layout.title.width, layout.title.fontSize,
-        layout.title.lineHeight, layout.title.maxLines, layout.title.weight).endY;
+        layout.title.lineHeight, layout.title.maxLines, layout.title.weight, layout.title.fontFamily).endY;
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(layout.title.x, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
   if (hiddenEditingBlock !== "body") drawRichText(ctx, slide.body, layout.body.x,
     layout.body.baseline, layout.body.width, layout.body.fontSize,
-    layout.body.lineHeight, layout.body.maxLines, layout.body.weight);
+    layout.body.lineHeight, layout.body.maxLines, layout.body.weight, layout.body.fontFamily);
   for (const note of slide.floatingTexts ?? []) {
     if (note.id === hiddenFloatingTextId) continue;
     ctx.fillStyle = p.foreground;
@@ -185,7 +194,7 @@ export function drawSlide(
     const lineHeight = fontSize * 1.28;
     drawRichText(ctx, note.text, note.x * width, note.y * height,
       Math.min(note.width * width, width - note.x * width),
-      fontSize, lineHeight, 100, 400);
+      fontSize, lineHeight, 100, 400, fontFamilyFor(note.font));
   }
   if (bounds && illustration) {
     // PNG/WEBP transparency stays visible. Do not 'cover' crop screenshots,
@@ -206,9 +215,10 @@ export function drawSlide(
   ctx.stroke();
   ctx.globalAlpha = 1;
   ctx.fillStyle = p.foreground;
-  ctx.font = "bold 23px Arial, sans-serif";
+  ctx.font = `bold 23px ${fontFamilyFor(slide.handleFont)}`;
   ctx.fillText(handle.trim().slice(0, 36) || "SwipeLab", pad, height - 83);
   ctx.textAlign = "right";
+  ctx.font = `bold 23px ${fontFamilyFor(slide.pageFont)}`;
   ctx.fillText(slide.pageLabel ?? `${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`, width - pad, height - 83);
   ctx.textAlign = "left";
 }

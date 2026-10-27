@@ -1,3 +1,4 @@
+import { fontFamilyFor } from "./fontCatalog.js";
 import type { Slide, TextBlockKey, TextBlockPlacement } from "./types";
 import { measureRichLines, type RichMeasureContext } from "./richText.js";
 import { clampTextFontScale } from "./editorSizing.js";
@@ -11,6 +12,7 @@ export interface TextBlockRect {
   height: number;
   fontSize: number;
   fontScale: number;
+  fontFamily: string;
   lineHeight: number;
   maxLines: number;
   weight: number;
@@ -24,13 +26,14 @@ export function clampTextPlacement(value: TextBlockPlacement): TextBlockPlacemen
     x: constrain(Number.isFinite(value.x) ? value.x : .08,0,.95),
     y: constrain(Number.isFinite(value.y) ? value.y : .3,.03,.94),
     width: constrain(Number.isFinite(value.width) ? value.width : .65,.16,.92),
-    fontScale: clampTextFontScale(value.fontScale)
+    fontScale: clampTextFontScale(value.fontScale),
+    ...(value.font ? {font:value.font} : {})
   };
 }
 
 function measuredLineCount(ctx: RichMeasureContext, source: string,
-  width: number, fontSize: number, weight: number, maxLines: number) {
-  return Math.min(maxLines,measureRichLines(ctx,source,Math.max(50,width),fontSize,weight).length);
+  width: number, fontSize: number, weight: number, maxLines: number, family: string) {
+  return Math.min(maxLines,measureRichLines(ctx,source,Math.max(50,width),fontSize,weight,family).length);
 }
 
 /** One geometry model drives Canvas output and editing handles. */
@@ -65,6 +68,7 @@ export function computeSlideTextLayout(
     const config=slide.textBlocks?.[key];
     const normalized=config?clampTextPlacement(config):null;
     const fontScale=normalized?.fontScale??1;
+    const family=fontFamilyFor(normalized?.font);
     const requestedX=normalized?normalized.x*width:base.x;
     const x=constrain(requestedX,0,Math.max(0,width-130));
     const requestedWidth=normalized?normalized.width*width:base.width;
@@ -76,25 +80,25 @@ export function computeSlideTextLayout(
     // is authoritative, even when the title wraps to more lines.
     if (key==="title" && !normalized) {
       while (font>(compact?30:38)
-        && measuredLineCount(ctx,original,blockWidth,font,base.weight,100)>base.maxLines) {
+        && measuredLineCount(ctx,original,blockWidth,font,base.weight,100,family)>base.maxLines) {
         font-=4;
       }
     }
     const lineHeight=font*base.mult;
     // Never truncate authored text or insert an ellipsis. Extra lines remain
     // in the actual block; the user can reposition or resize it.
-    const limit = Math.max(1, measuredLineCount(ctx, original, blockWidth, font, base.weight, 1000));
+    const limit = Math.max(1, measuredLineCount(ctx, original, blockWidth, font, base.weight, 1000, family));
     const lines = limit;
     return {
       key,x,baseline,top:baseline-font*.85,width:blockWidth,
       height:Math.max(font,lineHeight*lines),fontSize:font,
-      fontScale:font/base.baseSize,lineHeight,maxLines:limit,weight:base.weight
+      fontScale:font/base.baseSize,fontFamily:family,lineHeight,maxLines:limit,weight:base.weight
     };
   };
   const eyebrow=make("eyebrow",slide.eyebrow||"SWIPELAB",defaults.eyebrow.y);
   const title=make("title",slide.title||"Без заголовка",defaults.title.y);
   const defaultBodyBaseline=title.baseline+title.lineHeight*
-    measuredLineCount(ctx,slide.title||"Без заголовка",title.width,title.fontSize,title.weight,title.maxLines)
+    measuredLineCount(ctx,slide.title||"Без заголовка",title.width,title.fontSize,title.weight,title.maxLines,title.fontFamily)
     +(compact?40:80);
   const body=make("body",slide.body,defaultBodyBaseline);
   return {eyebrow,title,body};

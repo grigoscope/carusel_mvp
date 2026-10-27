@@ -1,3 +1,5 @@
+import type { FontId } from "./fontCatalog.js";
+
 export type Platform =
   | "instagram_portrait" | "instagram_square" | "instagram_stories" | "linkedin"
   | "telegram_post" | "telegram_stories" | "threads_post"
@@ -15,8 +17,19 @@ export interface TextBlockPlacement {
   y: number;
   width: number;
   fontScale: number;
+  font?: FontId;
 }
 export type TextBlockPlacements = Partial<Record<TextBlockKey, TextBlockPlacement>>;
+
+export interface FloatingText {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  fontScale: number;
+  font?: FontId;
+}
 
 export interface Slide {
   id: string;
@@ -26,11 +39,21 @@ export interface Slide {
   title: string;
   body: string;
   image?: string;
+  /** Shared photo ID from Draft.backgroundAssets; one image for many cards. */
+  backgroundId?: string;
+  handleFont?: FontId;
+  pageFont?: FontId;
   imageMode?: "illustration" | "background";
   /** Normalized relative to the entire slide, not the preview element. */
   imageX?: number;
   imageY?: number;
   imageScale?: number;
+  imageRotation?: number;
+  imageFlipX?: boolean;
+  imageFlipY?: boolean;
+  floatingTexts?: FloatingText[];
+  /** Custom text in the page counter; omit to use automatic numbering. */
+  pageLabel?: string;
   textBlocks?: TextBlockPlacements;
 }
 

@@ -20,6 +20,8 @@ import {
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
 import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
+import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
+import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -110,8 +112,16 @@ export default function App() {
     initialAccountDialogOpen(window.location.hash)
   );
   const [artworkSelected, setArtworkSelected] = useState(false);
+  const [backgroundSelected, setBackgroundSelected] = useState(false);
+  const [selectedFooter, setSelectedFooter] = useState<"handle" | "page" | null>(null);
+  const [pendingBackground, setPendingBackground] = useState<{source:string;slideId:string} | null>(null);
+  const backgroundInputRef = useRef<HTMLInputElement>(null);
+  const designBackgroundInputRef = useRef<HTMLInputElement>(null);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
+  const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
+  const [editingFloatingId, setEditingFloatingId] = useState<string | null>(null);
+  const pasteLocationRef = useRef<{x:number;y:number}|null>(null);
   const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
@@ -119,6 +129,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
   const loadedArtworkRef = useRef<HTMLImageElement | null>(null);
+  const loadedBackgroundRef = useRef<{source:string;image:HTMLImageElement} | null>(null);
   const draggingRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
   const resizingRef = useRef<{
     pointerId: number; corner: string; startX: number; startY: number;
@@ -131,6 +142,8 @@ export default function App() {
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
   const { slides, topic, platform, theme, handle, ratioWidth, ratioHeight, ideaSlides } = draft;
   const selected = slides[active];
+  const selectedBackgroundSource = selected?.backgroundId
+    ? draft.backgroundAssets?.[selected.backgroundId] : undefined;
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
   const displayRatio = dimensions.width / dimensions.height;
   const imageForBounds = artworkMetrics && selected?.image && artworkMetrics.src === selected.image
@@ -138,11 +151,16 @@ export default function App() {
   const picture = selected?.image && selected.imageMode !== "background"
     ? illustrationBounds(selected, dimensions.width, dimensions.height, imageForBounds)
     : null;
-  const selectionStyle = picture ? {
-    left: (picture.x / dimensions.width * 100) + "%",
-    top: (picture.y / dimensions.height * 100) + "%",
-    width: (picture.width / dimensions.width * 100) + "%",
-    height: (picture.height / dimensions.height * 100) + "%"
+  const pictureVisualBounds = picture && (selected?.imageRotation ?? 0) % 180 !== 0
+    ? {x:picture.x+(picture.width-picture.height)/2,
+       y:picture.y+(picture.height-picture.width)/2,
+       width:picture.height,height:picture.width}
+    : picture;
+  const selectionStyle = pictureVisualBounds ? {
+    left: (pictureVisualBounds.x / dimensions.width * 100) + "%",
+    top: (pictureVisualBounds.y / dimensions.height * 100) + "%",
+    width: (pictureVisualBounds.width / dimensions.width * 100) + "%",
+    height: (pictureVisualBounds.height / dimensions.height * 100) + "%"
   } : undefined;
   const canvasContext = previewRef.current?.getContext("2d");
   const textLayout = selected && canvasContext
@@ -762,26 +780,47 @@ export default function App() {
     if (!selected || !previewRef.current) return;
     let cancelled = false;
     if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
-    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
-      loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined);
+    if (loadedBackgroundRef.current?.source !== selectedBackgroundSource) loadedBackgroundRef.current = null;
+    const paint = () => {
+      if (!cancelled && previewRef.current) {
+        drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
+          loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined,
+          editingFloatingId ?? undefined, loadedBackgroundRef.current?.image);
+      }
+    };
+    paint();
     if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
-        if (!cancelled && previewRef.current) {
-          loadedArtworkRef.current = image;
-          setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions, editingText ?? undefined);
-        }
-      }).catch(() => {
-        if (!cancelled) setError("Не удалось отобразить изображение на слайде");
-      });
+        if (cancelled) return;
+        loadedArtworkRef.current = image;
+        setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
+        paint();
+      }).catch(() => {if (!cancelled) setError("Не удалось отобразить изображение на слайде");});
     }
+    if (selectedBackgroundSource && !loadedBackgroundRef.current) {
+      void loadSlideImage(selectedBackgroundSource).then(image => {
+        if (cancelled) return;
+        loadedBackgroundRef.current = {source:selectedBackgroundSource,image};
+        paint();
+      }).catch(() => {if (!cancelled) setError("Не удалось показать фон карточки");});
+    }
+    void ensureFontsLoaded([
+      selected.textBlocks?.eyebrow?.font,selected.textBlocks?.title?.font,selected.textBlocks?.body?.font,
+      ...(selected.floatingTexts ?? []).map(note => note.font),selected.handleFont,selected.pageFont
+    ]).then(paint).catch(cause => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : "Ошибка загрузки шрифта");
+    });
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step, editingText, dimensions.width, dimensions.height]);
+  }, [selected, selectedBackgroundSource, platform, theme, active, slides.length, handle,
+      step, editingText, editingFloatingId, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     setArtworkSelected(false);
+    setBackgroundSelected(false);
+    setSelectedFooter(null);
     setTextSelected(null);
-    setEditingText(null);
+    setEditingText(null);setEditingFloatingId(null);setSelectedFloatingId(null);
+    pasteLocationRef.current=null;
     selectedTextRange.current = null;
   }, [active, projectId, step]);
 
@@ -856,6 +895,40 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  function changeTextTypeface(key: TextBlockKey, font: FontId): void {
+    if (!selected || !textLayout) return;
+    const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
+    changeTextPlacement(key, {...current,font}, selected.id);
+  }
+
+  function changeFooterTypeface(key: "handle" | "page", font: FontId): void {
+    if (!selected) return;
+    const id=selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id
+      ? {...slide, [key === "handle" ? "handleFont" : "pageFont"]: font} : slide)}));
+  }
+
+  function updatePageLabel(value: string | undefined): void {
+    if (!selected) return;
+    const slideId = selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide =>
+      slide.id === slideId ? {...slide,pageLabel:value} : slide)}), "slide:"+slideId+":pageLabel");
+  }
+
+  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId}>): void {
+    if (!selected) return;
+    const slideId=selected.id;
+    setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
+      ? {...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id===id?{...note,...change}:note)}
+      :slide)}));
+  }
+  function removeFloatingText(id: string): void {
+    if(!selected)return;
+    const slideId=selected.id;
+    setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
+      ? {...slide,floatingTexts:(slide.floatingTexts??[]).filter(note=>note.id!==id)}:slide)}));
+    setSelectedFloatingId(null);setEditingFloatingId(null);
+  }
   function textField(key: TextBlockKey): HTMLTextAreaElement | null {
     return editingText === key ? inlineEditorRef.current : null;
   }
@@ -865,6 +938,10 @@ export default function App() {
     if (!field) return;
     selectedTextRange.current = {key, start: field.selectionStart, end: field.selectionEnd};
     setTextSelected(key);
+    setBackgroundSelected(false);
+    setSelectedFooter(null);
+    setSelectedFloatingId(null);
+    setEditingFloatingId(null);
     setArtworkSelected(false);
   }
 
@@ -894,10 +971,33 @@ export default function App() {
     });
   }
 
+  function formatSelectedSize(scale: number): void {
+    if (!selected) return;
+    const range = selectedTextRange.current;
+    if (!range || range.start === range.end) {
+      setNotice("Сначала выдели часть текста.");
+      return;
+    }
+    const source = selected[range.key];
+    const opening = "[[s:" + scale.toFixed(1) + "]]";
+    const closing = "[[/s]]";
+    const next = source.slice(0,range.start) + opening +
+      source.slice(range.start,range.end) + closing + source.slice(range.end);
+    const max = range.key === "title" ? 250 : range.key === "body" ? 1100 : 100;
+    if (next.length > max) return setNotice("Для этого поля достигнут лимит символов.");
+    const field = textField(range.key);
+    updateSelected(range.key,next);
+    selectedTextRange.current = {key:range.key,start:range.start+opening.length,end:range.end+opening.length};
+    window.requestAnimationFrame(() => {
+      field?.focus(); field?.setSelectionRange(range.start+opening.length,range.end+opening.length);
+    });
+  }
+
   function handleTextKey(event: ReactKeyboardEvent<HTMLTextAreaElement>, key: TextBlockKey): void {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
       const marker = event.key.toLowerCase() === "b" ? "**"
-        : event.key.toLowerCase() === "i" ? "*" : null;
+        : event.key.toLowerCase() === "i" ? "*"
+        : event.key.toLowerCase() === "u" ? "++" : null;
       if (marker) {
         event.preventDefault();
         rememberTextSelection(key);
@@ -935,6 +1035,91 @@ export default function App() {
     })}));
   }
 
+  async function chooseDesignBackground(file: File): Promise<void> {
+    if (imageBusy || exportBusy) return;
+    setImageBusy(true);
+    setError("");
+    try {
+      const source = await optimizeImageFile(file);
+      await loadSlideImage(source);
+      const existingId=Object.entries(draft.backgroundAssets ?? {})
+        .find(([,value]) => value === source)?.[0];
+      const id=existingId ?? createLocalId();
+      const nextAssets={...(draft.backgroundAssets ?? {}),[id]:source};
+      const byteCount=Object.values(nextAssets).reduce((sum,image)=>sum+image.length,0);
+      if (byteCount > 8_000_000) throw new Error("Лимит фонов проекта: 8 МБ.");
+      const candidate = {
+        ...draft,backgroundAssets:nextAssets,designBackgroundId:id,
+        slides:draft.slides.map(slide=>({...slide,backgroundId:id}))
+      };
+      if (!cloudDraftFits(candidate)) throw new Error(
+        "Фон не добавлен: проект превысит лимит 4,5 МБ для облачного сохранения."
+      );
+      setDraft(old => ({
+        ...old,
+        backgroundAssets:{...(old.backgroundAssets ?? {}),[id]:source},
+        designBackgroundId:id,
+        slides:old.slides.map(slide=>({...slide,backgroundId:id}))
+      }));
+      setNotice("Свой фон выбран для всех карточек. В редакторе можно изменить отдельную карточку.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить фон.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function clearDesignBackground(): void {
+    setDraft(old=>({
+      ...old,
+      designBackgroundId:undefined,
+      slides:old.slides.map(slide=>slide.backgroundId === old.designBackgroundId
+        ? {...slide,backgroundId:undefined} : slide)
+    }));
+  }
+
+  async function prepareBackground(file: File, slideId: string): Promise<void> {
+    if (imageBusy || exportBusy) return;
+    setImageBusy(true);
+    setError("");
+    try {
+      const source = await optimizeImageFile(file);
+      await loadSlideImage(source);
+      setPendingBackground({source,slideId});
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить фон.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function confirmBackground(scope: BackgroundScope): void {
+    if (!pendingBackground) return;
+    const assetId = createLocalId();
+    const next = applyBackground(draft,pendingBackground.slideId,assetId,
+      pendingBackground.source,scope);
+    if (backgroundAssetBytes(next) > 8_000_000) {
+      setError("Для фоновых изображений достигнут лимит проекта (8 МБ).");
+      return;
+    }
+    if (!cloudDraftFits(next)) {
+      setError("Фон не добавлен: проект превысит лимит 4,5 МБ для облачного сохранения.");
+      return;
+    }
+    setDraft(old => applyBackground(old,pendingBackground.slideId,
+      assetId,
+      pendingBackground.source,scope));
+    setPendingBackground(null);
+    setBackgroundSelected(true);
+    setNotice(scope === "all" ? "Фон добавлен на все карточки." : "Фон добавлен на эту карточку.");
+  }
+
+  function clearSelectedBackground(): void {
+    if (!selected) return;
+    setDraft(old => removeBackground(old,selected.id));
+    setNotice("Фон этой карточки удалён.");
+  }
+
   async function insertImage(file: File, targetId: string): Promise<void> {
     if (imageBusy || exportBusy) return;
     setImageBusy(true);
@@ -960,6 +1145,7 @@ export default function App() {
         } : slide)
       }));
       setArtworkSelected(true);
+      setBackgroundSelected(false);
       setTextSelected(null);
       setNotice("Фотография добавлена.");
     } catch {
@@ -975,9 +1161,24 @@ export default function App() {
       const file = Array.from(event.clipboardData?.items ?? [])
         .filter(item => item.kind === "file" && item.type.startsWith("image/"))
         .map(item => item.getAsFile()).find((candidate): candidate is File => !!candidate);
-      if (!file) return;
+      if(file){event.preventDefault();void insertImage(file,selected!.id);return;}
+      const target=event.target instanceof HTMLElement ? event.target:null;
+      if(target?.isContentEditable||["INPUT","TEXTAREA","SELECT"].includes(target?.tagName??""))return;
+      const point=pasteLocationRef.current;
+      const value=event.clipboardData?.getData("text/plain")?.trim();
+      if(!point||!value)return;
       event.preventDefault();
-      void insertImage(file, selected!.id);
+      const id=createLocalId(),slideId=selected!.id;
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id!==slideId?slide:{
+        ...slide,floatingTexts:[...(slide.floatingTexts??[]).slice(-19),{
+          id,text:value.slice(0,1500),
+          x:Math.max(0,Math.min(.85,point.x/dimensions.width)),
+          y:Math.max(.03,Math.min(.94,point.y/dimensions.height)),width:.5,fontScale:1
+        }]
+      })}));
+      setSelectedFloatingId(id);setEditingFloatingId(id);
+      setTextSelected(null);setArtworkSelected(false);setBackgroundSelected(false);
+      setSelectedFooter(null);pasteLocationRef.current=null;
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -996,10 +1197,19 @@ export default function App() {
     const point = pointerLocation(event);
     if (selected.image && selected.imageMode !== "background" && loadedArtworkRef.current) {
       const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-      if (point.x >= bounds.x && point.x <= bounds.x + bounds.width &&
-          point.y >= bounds.y && point.y <= bounds.y + bounds.height) {
+      const visual = (selected.imageRotation ?? 0) % 180 !== 0
+        ? {x:bounds.x+(bounds.width-bounds.height)/2,
+           y:bounds.y+(bounds.height-bounds.width)/2,
+           width:bounds.height,height:bounds.width}
+        : bounds;
+      if (point.x >= visual.x && point.x <= visual.x + visual.width &&
+          point.y >= visual.y && point.y <= visual.y + visual.height) {
         setArtworkSelected(true);
+        setBackgroundSelected(false);
+        setSelectedFooter(null);
         setTextSelected(null);
+        setSelectedFloatingId(null);
+        setEditingFloatingId(null);
         setEditingText(null);
         beginGesture();
         draggingRef.current = {
@@ -1018,6 +1228,10 @@ export default function App() {
     if (field && textLayout) {
       selectedTextRange.current = null;
       setTextSelected(field);
+      setBackgroundSelected(false);
+      setSelectedFooter(null);
+      setSelectedFloatingId(null);
+      setEditingFloatingId(null);
       setArtworkSelected(false);
       const rect=textLayout[field];
       beginGesture();
@@ -1030,9 +1244,19 @@ export default function App() {
       event.preventDefault();
       return;
     }
-    setTextSelected(null);
-    setEditingText(null);
-    setArtworkSelected(false);
+    pasteLocationRef.current=point;
+    // Signature and page counter can each have their own font.
+    if (point.y >= dimensions.height - 126 && point.y <= dimensions.height - 50) {
+      setSelectedFooter(point.x < dimensions.width / 2 ? "handle" : "page");
+      setBackgroundSelected(false);
+      setTextSelected(null);setEditingText(null);setArtworkSelected(false);
+      setSelectedFloatingId(null);setEditingFloatingId(null);
+      return;
+    }
+    setSelectedFooter(null);
+    setBackgroundSelected(true);
+    setTextSelected(null);setEditingText(null);setArtworkSelected(false);
+    setSelectedFloatingId(null);setEditingFloatingId(null);
   }
 
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
@@ -1177,6 +1401,38 @@ export default function App() {
     }
   }
 
+  function transformImage(change: {rotate?: number; flipX?: boolean; flipY?: boolean}): void {
+    if (!selected) return;
+    const id = selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id ? {
+      ...slide,
+      imageRotation: change.rotate === undefined ? slide.imageRotation : ((slide.imageRotation ?? 0) + change.rotate + 360) % 360,
+      imageFlipX: change.flipX ? !slide.imageFlipX : slide.imageFlipX,
+      imageFlipY: change.flipY ? !slide.imageFlipY : slide.imageFlipY
+    } : slide)}));
+  }
+
+  function nudgeSelection(dx: number, dy: number): void {
+    if (!selected) return;
+    const id = selected.id;
+    const floating=selectedFloatingId?selected.floatingTexts?.find(note=>note.id===selectedFloatingId):null;
+    if(floating){
+      updateFloatingText(floating.id,{
+        x:Math.max(0,Math.min(1-floating.width,floating.x+dx/dimensions.width)),
+        y:Math.max(.03,Math.min(.94,floating.y+dy/dimensions.height))
+      });
+    } else if (artworkSelected && picture) {
+      setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id ? {
+        ...slide,
+        imageX: Math.max(0, Math.min(1 - picture.width / dimensions.width, picture.x / dimensions.width + dx / dimensions.width)),
+        imageY: Math.max(0, Math.min(1 - picture.height / dimensions.height, picture.y / dimensions.height + dy / dimensions.height))
+      } : slide)}));
+    } else if (textSelected && textLayout) {
+      const config = selected.textBlocks?.[textSelected] ?? placementForRect(textLayout[textSelected]);
+      changeTextPlacement(textSelected, {...config, x: config.x + dx / dimensions.width, y: config.y + dy / dimensions.height}, id);
+    }
+  }
+
   function clearImage(): void {
     setArtworkSelected(false);
     setDraft(old => ({
@@ -1247,7 +1503,13 @@ export default function App() {
     if (exportBusy || !canProceed(draft)) return;
     try {
       const prepared = reconcileComposedSlides(ideaSlides, slides);
-      setDraft(old => ({ ...old, topic: prepared[0].title, slides: prepared }));
+      setDraft(old => ({
+        ...old,
+        topic:prepared[0].title,
+        slides:prepared.map(slide=>({
+          ...slide, backgroundId:slide.backgroundId ?? old.designBackgroundId
+        }))
+      }));
       setActive(0);
       setStep(3);
       setNotice("Карточки готовы. Редактируй текст прямо на слайде.");
@@ -1257,17 +1519,32 @@ export default function App() {
     }
   }
 
+  async function prepareSlideFonts(slide: Slide): Promise<void> {
+    await ensureFontsLoaded([
+      slide.textBlocks?.eyebrow?.font, slide.textBlocks?.title?.font, slide.textBlocks?.body?.font,
+      ...(slide.floatingTexts ?? []).map(note=>note.font), slide.handleFont,slide.pageFont
+    ]);
+  }
+
+  async function loadBackgroundForExport(slide: Slide): Promise<HTMLImageElement | undefined> {
+    const source = slide.backgroundId ? draft.backgroundAssets?.[slide.backgroundId] : undefined;
+    return source ? await loadSlideImage(source) : undefined;
+  }
+
   async function exportPng(): Promise<void> {
     if (!selected || exportBusy) return;
     setError("");
     try {
       const canvas = document.createElement("canvas");
       const artwork = selected.image ? await loadSlideImage(selected.image) : undefined;
-      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork, dimensions);
+      const background = await loadBackgroundForExport(selected);
+      await prepareSlideFonts(selected);
+      drawSlide(canvas, selected, platform, theme, active, slides.length, handle, artwork,
+        dimensions, undefined, undefined, background);
       const blob = await canvasToBlob(canvas, "image/png");
       downloadBlob(blob, "swipelab-slide-" + String(active + 1).padStart(2, "0") + ".png");
-    } catch {
-      setError("Не удалось скачать PNG.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось скачать PNG.");
     }
   }
 
@@ -1283,7 +1560,10 @@ export default function App() {
         setExportProgress("Готовим слайды: " + (index + 1) + " / " + slides.length);
         const canvas = document.createElement("canvas");
         const artwork = slides[index].image ? await loadSlideImage(slides[index].image!) : undefined;
-        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle, artwork, dimensions);
+        const background = await loadBackgroundForExport(slides[index]);
+        await prepareSlideFonts(slides[index]);
+        drawSlide(canvas, slides[index], platform, theme, index, slides.length, handle,
+          artwork, dimensions, undefined, undefined, background);
         const blob = await canvasToBlob(canvas, format === "zip" ? "image/png" : "image/jpeg");
         images.push(new Uint8Array(await blob.arrayBuffer()));
         canvas.width = 0;
@@ -1299,8 +1579,8 @@ export default function App() {
         downloadBlob(makePdf(images, dimensions.width, dimensions.height), name + ".pdf");
       }
       setNotice("Готово: " + slides.length + " слайдов в " + format.toUpperCase() + ".");
-    } catch {
-      setError("Не удалось скачать файл.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось скачать файл.");
     } finally {
       setExportProgress("");
       setExportBusy(null);
@@ -1309,6 +1589,23 @@ export default function App() {
 
   return (
     <div className="app">
+      {pendingBackground && (
+        <div className="background-upload-backdrop" onMouseDown={event => {
+          if(event.target === event.currentTarget) setPendingBackground(null);
+        }}>
+          <section className="background-upload-dialog" role="dialog" aria-modal="true"
+            aria-labelledby="background-upload-title"
+            onKeyDown={event => {if(event.key === "Escape") {event.preventDefault();setPendingBackground(null);}}}>
+            <h2 id="background-upload-title">Куда поставить новый фон?</h2>
+            <p>Изображение будет за текстом. Можно применить его только на эту карточку или сразу на все.</p>
+            <div className="background-dialog-actions">
+              <button type="button" autoFocus onClick={() => confirmBackground("current")}>Только на эту карточку</button>
+              <button type="button" onClick={() => confirmBackground("all")}>На все карточки</button>
+              <button type="button" onClick={() => setPendingBackground(null)}>Отмена</button>
+            </div>
+          </section>
+        </div>
+      )}
       <PremiumDialog open={premiumOpen} account={account}
         onClose={() => setPremiumOpen(false)} onRequireLogin={requirePremiumLogin}/>
       <AiCarouselDialog open={aiDialogOpen} premium={account?.plan === "premium"}
@@ -1723,6 +2020,30 @@ export default function App() {
                 </button>
               ))}
             </div>
+            <div className="design-upload-background">
+              <label htmlFor="design-background-input">Свой фон для карусели</label>
+              <p>Выбери JPG, PNG или WEBP. Фон будет установлен на все карточки, а в редакторе его можно заменить отдельно.</p>
+              <input ref={designBackgroundInputRef} id="design-background-input"
+                type="file" accept="image/jpeg,image/png,image/webp"
+                onChange={event=>{
+                  const file=event.currentTarget.files?.[0];
+                  event.currentTarget.value="";
+                  if(file)void chooseDesignBackground(file);
+                }}/>
+              <div className="design-background-actions">
+                <button type="button" className="btn" disabled={imageBusy}
+                  onClick={()=>designBackgroundInputRef.current?.click()}>
+                  {draft.designBackgroundId ? "Заменить фон" : "Загрузить фон"}
+                </button>
+                {draft.designBackgroundId && <button className="btn" type="button"
+                  onClick={clearDesignBackground}>Убрать фон</button>}
+              </div>
+              {draft.designBackgroundId && draft.backgroundAssets?.[draft.designBackgroundId] && (
+                <img className="design-background-thumb"
+                  src={draft.backgroundAssets[draft.designBackgroundId]}
+                  alt="Выбранный фон карусели"/>
+              )}
+            </div>
             <label htmlFor="handle">Подпись / аккаунт</label>
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
 
@@ -1768,13 +2089,49 @@ export default function App() {
                     const file = Array.from(event.dataTransfer.files).find(item => item.type.startsWith("image/"));
                     if (file && selected) void insertImage(file, selected.id);
                   }}>
+                  <input ref={backgroundInputRef} type="file" accept="image/png,image/jpeg,image/webp"
+                    className="background-file-input" aria-label="Выбрать изображение для фона"
+                    onChange={event => {
+                      const file=event.currentTarget.files?.[0];
+                      event.currentTarget.value="";
+                      if(file && selected) void prepareBackground(file, selected.id);
+                    }} />
                   <canvas key={selected.id + "-" + theme} ref={previewRef}
                     width={dimensions.width} height={dimensions.height}
                     className={"preview-canvas canvas-reveal surface-canvas" +
                       (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
                     onPointerDown={startPictureDrag} onPointerMove={dragPicture}
                     onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
-                    aria-label="Предпросмотр карточки. Нажми на изображение для редактирования." />
+                    aria-label="Предпросмотр карточки. Нажми на свободную область, чтобы выбрать фон." />
+                  {backgroundSelected && (
+                    <div className="background-selection-outline" aria-label="Выделенный фон">
+                      <div className="background-selection-tools">
+                        <span>Фон карточки</span>
+                        <button type="button" disabled={imageBusy}
+                          onClick={() => backgroundInputRef.current?.click()}>
+                          {selectedBackgroundSource ? "Заменить фон" : "Добавить картинку"}
+                        </button>
+                        {selectedBackgroundSource && (
+                          <button type="button" onClick={clearSelectedBackground}>Убрать фон</button>
+                        )}
+                        <button type="button" aria-label="Снять выделение фона"
+                          onClick={() => setBackgroundSelected(false)}>×</button>
+                      </div>
+                    </div>
+                  )}
+                  {selectedFooter && (
+                    <div className={"footer-font-toolbar footer-font-" + selectedFooter}>
+                      <label htmlFor="footer-font-select">
+                        {selectedFooter === "handle" ? "Шрифт подписи" : "Шрифт нумерации"}
+                      </label>
+                      <select id="footer-font-select"
+                        value={(selectedFooter === "handle" ? selected.handleFont : selected.pageFont) ?? "arial"}
+                        onChange={event => changeFooterTypeface(selectedFooter,event.target.value as FontId)}>
+                        {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                      </select>
+                      <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
+                    </div>
+                  )}
                   {selected.image && selected.imageMode === "background" && (
                     <div className="background-photo-actions">
                       <button type="button" onClick={() => {
@@ -1791,7 +2148,17 @@ export default function App() {
                         <button type="button" onClick={() => setPremiumOpen(true)}>
                           <Icon name="sparkles" size={24}/> Убрать фон <span className="toolbar-pro">Premium</span>
                         </button>
+                        <button type="button" onClick={() => transformImage({rotate:-90})} title="Повернуть влево">↶ 90°</button>
+                        <button type="button" onClick={() => transformImage({rotate:90})} title="Повернуть вправо">↷ 90°</button>
+                        <button type="button" onClick={() => transformImage({flipX:true})} title="Отразить горизонтально">⇄</button>
+                        <button type="button" onClick={() => transformImage({flipY:true})} title="Отразить вертикально">⇅</button>
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
+                      </div>
+                      <div className="selection-nudge" role="group" aria-label="Переместить изображение">
+                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
+                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
+                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
+                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
                       </div>
                       {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (
                         <button key={corner} type="button"
@@ -1803,7 +2170,58 @@ export default function App() {
                       ))}
                     </div>
                   )}
-                  {editingText && selected && selectedTextRect && textSelectionStyle && (
+                  {(selected.floatingTexts??[]).map(note=>{
+                      const size=32*note.fontScale;
+                      const overlay={
+                        left:(note.x*100)+"%",
+                        top:((note.y*dimensions.height-size*.85)/dimensions.height*100)+"%",
+                        width:(Math.min(note.width,1-note.x)*100)+"%",
+                        fontSize:(size/dimensions.width*100)+"cqw"
+                      };
+                      return editingFloatingId===note.id ? (
+                        <textarea key={note.id} autoFocus className="floating-note-editor"
+                          aria-label="Редактировать вставленный текст"
+                          style={{...overlay,color:themes[theme].foreground,
+                            fontFamily:fontFamilyFor(note.font),
+                            background:themes[theme].background,lineHeight:1.28}}
+                          value={note.text} maxLength={1500}
+                          onChange={event=>updateFloatingText(note.id,{text:event.target.value})}
+                          onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();setEditingFloatingId(null);}}}
+                          onBlur={()=>setEditingFloatingId(null)}/>
+                      ) : (
+                        <button key={note.id} type="button" className="floating-note-hit"
+                          style={{...overlay,fontFamily:fontFamilyFor(note.font),
+                            minHeight:(size*1.6/dimensions.height*100)+"%"}}
+                          aria-label="Выбрать вставленный текст" title="Редактировать блок"
+                          onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);setBackgroundSelected(false);setSelectedFooter(null);}}>
+                          {note.text}</button>
+                      );
+                    })}
+                    {selectedFloatingId && selected.floatingTexts?.some(note=>note.id===selectedFloatingId) && (
+                      <div className="floating-note-controls" role="group" aria-label="Управление отдельным текстом">
+                        <button type="button" onClick={()=>setEditingFloatingId(null)}>Готово</button>
+                        <label htmlFor="floating-font-select">Шрифт</label>
+                        <select id="floating-font-select"
+                          value={selected.floatingTexts?.find(item=>item.id===selectedFloatingId)?.font ?? "arial"}
+                          onChange={event => updateFloatingText(selectedFloatingId,{font:event.target.value as FontId})}>
+                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        </select>
+                        <button type="button" onClick={()=>{
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});
+                        }}>A−</button>
+                        <button type="button" onClick={()=>{
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          if(note)updateFloatingText(note.id,{fontScale:Math.min(3,note.fontScale+.1)});
+                        }}>A+</button>
+                        <button type="button" onClick={()=>nudgeSelection(0,-10)}>↑</button>
+                        <button type="button" onClick={()=>nudgeSelection(-10,0)}>←</button>
+                        <button type="button" onClick={()=>nudgeSelection(10,0)}>→</button>
+                        <button type="button" onClick={()=>nudgeSelection(0,10)}>↓</button>
+                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
+                      </div>
+                    )}
+                    {editingText && selected && selectedTextRect && textSelectionStyle && (
                     <textarea ref={inlineEditorRef}
                       className="inline-slide-textarea"
                       aria-label={"Редактировать " + (editingText === "title" ? "заголовок" : editingText === "body" ? "основной текст" : "надпись")}
@@ -1812,6 +2230,7 @@ export default function App() {
                         fontSize: `${selectedTextRect.fontSize / dimensions.width * 100}cqw`,
                         lineHeight: `${selectedTextRect.lineHeight / dimensions.width * 100}cqw`,
                         fontWeight: selectedTextRect.weight,
+                        fontFamily: selectedTextRect.fontFamily,
                         color: editingText === "body" ? themes[theme].muted : themes[theme].foreground,
                         minHeight: `${selectedTextRect.fontSize * 1.8 / dimensions.height * 100}%`
                       }}
@@ -1833,6 +2252,11 @@ export default function App() {
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
                       <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <select aria-label="Шрифт выделенной надписи"
+                          value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
+                          onChange={event => changeTextTypeface(textSelected,event.target.value as FontId)}>
+                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        </select>
                         <button type="button" title="Редактировать на слайде"
                           onMouseDown={e=>e.preventDefault()}
                           onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>
@@ -1840,11 +2264,21 @@ export default function App() {
                           onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
                         <button type="button" title="Курсив" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
+                        <button type="button" title="Подчеркнуть (Ctrl+U)" onMouseDown={e=>e.preventDefault()}
+                          onClick={() => formatSelectedMarkdown("++")}><u>Ч</u></button>
                         <button type="button" title="Зачеркнуть" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("~~")}><s>З</s></button>
-                        <button type="button" aria-label="Уменьшить текст" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
+                        <button type="button" title="Уменьшить выделенный фрагмент" onMouseDown={e => e.preventDefault()} onClick={() => formatSelectedSize(.8)}>a−</button>
+                        <button type="button" title="Увеличить выделенный фрагмент" onMouseDown={e => e.preventDefault()} onClick={() => formatSelectedSize(1.2)}>a+</button>
+                        <button type="button" aria-label="Уменьшить текстовый блок" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
+                      </div>
+                      <div className="selection-nudge" role="group" aria-label="Переместить текст">
+                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
+                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
+                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
+                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
                       </div>
                       {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
                         <button key={corner} type="button" className={`text-resize-handle handle-${corner}`}
@@ -1944,6 +2378,19 @@ export default function App() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {selected && (
+            <div className="page-number-editor">
+              <label htmlFor="slide-page-label">Нумерация на карточке</label>
+              <input id="slide-page-label" aria-label="Подпись номера текущей страницы"
+                maxLength={40}
+                value={selected.pageLabel ?? `${String(active+1).padStart(2,"0")} / ${String(slides.length).padStart(2,"0")}`}
+                onChange={event=>updatePageLabel(event.target.value)}
+              />
+              <button type="button" onClick={()=>updatePageLabel(undefined)}
+                disabled={selected.pageLabel === undefined}
+                title="Вернуть автоматическую нумерацию">Авто</button>
             </div>
           )}
           {(exportBusy || exportProgress) && (

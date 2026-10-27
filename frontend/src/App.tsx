@@ -2325,20 +2325,20 @@ export default function App() {
                         <button type="button" onClick={()=>setEditingFloatingId(null)}>Готово</button>
                         <label htmlFor="floating-font-select">Шрифт</label>
                         <select id="floating-font-select"
-                          value={selected.floatingTexts?.find(item=>item.id===selectedFloatingId)?.font ?? "arial"}
+                          value={selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id)?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
-                            value => updateFloatingText(selectedFloatingId,{font:value}))}>
+                            value => updateFloatingText(selectedFloatingNote.id,{font:value}))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         <button type="button" onClick={()=>{
-                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id);
                           if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});
                         }}>A−</button>
                         <button type="button" onClick={()=>{
-                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id);
                           if(note)updateFloatingText(note.id,{fontScale:Math.min(3,note.fontScale+.1)});
                         }}>A+</button>
-                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
+                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingNote.id)}>Удалить</button>
                         </div>
                       </CanvasFloatingControls>
                     )}

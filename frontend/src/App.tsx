@@ -19,6 +19,8 @@ import {
 } from "./accountApi";
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
+import { applyBackground, removeBackground, backgroundAssetBytes, type BackgroundScope } from "./backgrounds";
+import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -102,6 +104,11 @@ export default function App() {
     initialAccountDialogOpen(window.location.hash)
   );
   const [artworkSelected, setArtworkSelected] = useState(false);
+  const [backgroundSelected, setBackgroundSelected] = useState(false);
+  const [selectedFooter, setSelectedFooter] = useState<"handle" | "page" | null>(null);
+  const [pendingBackground, setPendingBackground] = useState<{source:string;slideId:string} | null>(null);
+  const backgroundInputRef = useRef<HTMLInputElement>(null);
+  const backgroundConfirmRef = useRef<HTMLButtonElement>(null);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -114,6 +121,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const previewRef = useRef<HTMLCanvasElement>(null);
   const loadedArtworkRef = useRef<HTMLImageElement | null>(null);
+  const loadedBackgroundRef = useRef<{source:string;image:HTMLImageElement} | null>(null);
   const draggingRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null);
   const resizingRef = useRef<{
     pointerId: number; corner: string; startX: number; startY: number;
@@ -126,6 +134,8 @@ export default function App() {
   const exportMenuRef = useRef<HTMLDetailsElement>(null);
   const { slides, topic, platform, theme, handle, ratioWidth, ratioHeight, ideaSlides } = draft;
   const selected = slides[active];
+  const selectedBackgroundSource = selected?.backgroundId
+    ? draft.backgroundAssets?.[selected.backgroundId] : undefined;
   const dimensions = canvasDimensions(platform, ratioWidth, ratioHeight);
   const displayRatio = dimensions.width / dimensions.height;
   const imageForBounds = artworkMetrics && selected?.image && artworkMetrics.src === selected.image
@@ -681,24 +691,44 @@ export default function App() {
     if (!selected || !previewRef.current) return;
     let cancelled = false;
     if (loadedArtworkRef.current?.src !== selected.image) loadedArtworkRef.current = null;
-    drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
-      loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined, editingFloatingId ?? undefined);
+    if (loadedBackgroundRef.current?.source !== selectedBackgroundSource) loadedBackgroundRef.current = null;
+    const paint = () => {
+      if (!cancelled && previewRef.current) {
+        drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle,
+          loadedArtworkRef.current ?? undefined, dimensions, editingText ?? undefined,
+          editingFloatingId ?? undefined, loadedBackgroundRef.current?.image);
+      }
+    };
+    paint();
     if (selected.image && !loadedArtworkRef.current) {
       void loadSlideImage(selected.image).then(image => {
-        if (!cancelled && previewRef.current) {
-          loadedArtworkRef.current = image;
-          setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
-          drawSlide(previewRef.current, selected, platform, theme, active, slides.length, handle, image, dimensions, editingText ?? undefined, editingFloatingId ?? undefined);
-        }
-      }).catch(() => {
-        if (!cancelled) setError("Не удалось отобразить изображение на слайде");
-      });
+        if (cancelled) return;
+        loadedArtworkRef.current = image;
+        setArtworkMetrics({src:selected.image!,width:image.naturalWidth,height:image.naturalHeight});
+        paint();
+      }).catch(() => {if (!cancelled) setError("Не удалось отобразить изображение на слайде");});
     }
+    if (selectedBackgroundSource && !loadedBackgroundRef.current) {
+      void loadSlideImage(selectedBackgroundSource).then(image => {
+        if (cancelled) return;
+        loadedBackgroundRef.current = {source:selectedBackgroundSource,image};
+        paint();
+      }).catch(() => {if (!cancelled) setError("Не удалось показать фон карточки");});
+    }
+    void ensureFontsLoaded([
+      selected.textBlocks?.eyebrow?.font,selected.textBlocks?.title?.font,selected.textBlocks?.body?.font,
+      ...(selected.floatingTexts ?? []).map(note => note.font),selected.handleFont,selected.pageFont
+    ]).then(paint).catch(cause => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : "Ошибка загрузки шрифта");
+    });
     return () => { cancelled = true; };
-  }, [selected, platform, theme, active, slides.length, handle, step, editingText, editingFloatingId, dimensions.width, dimensions.height]);
+  }, [selected, selectedBackgroundSource, platform, theme, active, slides.length, handle,
+      step, editingText, editingFloatingId, dimensions.width, dimensions.height]);
 
   useEffect(() => {
     setArtworkSelected(false);
+    setBackgroundSelected(false);
+    setSelectedFooter(null);
     setTextSelected(null);
     setEditingText(null);setEditingFloatingId(null);setSelectedFloatingId(null);
     pasteLocationRef.current=null;
@@ -776,6 +806,19 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  function changeTextTypeface(key: TextBlockKey, font: FontId): void {
+    if (!selected || !textLayout) return;
+    const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
+    changeTextPlacement(key, {...current,font}, selected.id);
+  }
+
+  function changeFooterTypeface(key: "handle" | "page", font: FontId): void {
+    if (!selected) return;
+    const id=selected.id;
+    setDraft(old => ({...old, slides: old.slides.map(slide => slide.id === id
+      ? {...slide, [key === "handle" ? "handleFont" : "pageFont"]: font} : slide)}));
+  }
+
   function updatePageLabel(value: string | undefined): void {
     if (!selected) return;
     const slideId = selected.id;
@@ -783,7 +826,7 @@ export default function App() {
       slide.id === slideId ? {...slide,pageLabel:value} : slide)}), "slide:"+slideId+":pageLabel");
   }
 
-  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number}>): void {
+  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId}>): void {
     if (!selected) return;
     const slideId=selected.id;
     setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId

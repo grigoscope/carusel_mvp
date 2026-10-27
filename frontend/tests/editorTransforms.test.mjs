@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rotatedBounds,rotationDelta,hitRotatedRect,normalizeAngle,angleFromCenter} from "../.tmp-tests/editorTransforms.js";
+import {rotatedBounds,rotationDelta,hitRotatedRect,normalizeAngle,angleFromCenter,floatingTextRect} from "../.tmp-tests/editorTransforms.js";
 import {isFontId,fontFamilyFor} from "../.tmp-tests/fontCatalog.js";
 
 test("90-degree image selection exchanges dimensions without moving the center",()=>{
@@ -31,4 +31,22 @@ test("Muller is a known local-only font ID, not an arbitrary user CSS string",()
   assert.equal(isFontId("muller"),true);
   assert.ok(fontFamilyFor("muller").includes("SwipeLab Muller"));
   assert.equal(isFontId("url(evil)"),false);
+});
+
+test("one- and multi-line pasted text share the same baseline and correct selection height",()=>{
+  const note={x:.12,y:.35,width:.5,fontScale:1.2};
+  const a=floatingTextRect(note,1080,1080,1);
+  const b=floatingTextRect(note,1080,1080,4);
+  assert.equal(a.x,b.x);
+  assert.equal(a.y,b.y);
+  assert.equal(a.width,b.width);
+  assert.ok(b.height>a.height*2);
+  const bounds=rotatedBounds(b,90);
+  assert.ok(Math.abs(bounds.width-b.height)<1e-8);
+  assert.ok(Math.abs(bounds.height-b.width)<1e-8);
+});
+
+test("pasted-text bounds never extend beyond the right slide edge",()=>{
+  const rect=floatingTextRect({x:.8,y:.5,width:.5,fontScale:1},1080,1080,1);
+  assert.equal(Math.round(rect.x+rect.width),1080);
 });

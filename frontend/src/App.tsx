@@ -108,7 +108,6 @@ export default function App() {
   const [selectedFooter, setSelectedFooter] = useState<"handle" | "page" | null>(null);
   const [pendingBackground, setPendingBackground] = useState<{source:string;slideId:string} | null>(null);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
-  const backgroundConfirmRef = useRef<HTMLButtonElement>(null);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -1999,7 +1998,7 @@ export default function App() {
                           style={{...overlay,fontFamily:fontFamilyFor(note.font),
                             minHeight:(size*1.6/dimensions.height*100)+"%"}}
                           aria-label="Выбрать вставленный текст" title="Редактировать блок"
-                          onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);}}>
+                          onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);setBackgroundSelected(false);setSelectedFooter(null);}}>
                           {note.text}</button>
                       );
                     })}

@@ -28,6 +28,7 @@ export interface FloatingText {
   y: number;
   width: number;
   fontScale: number;
+  font?: FontId;
 }
 
 export interface Slide {

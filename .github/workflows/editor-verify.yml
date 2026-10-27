@@ -34,3 +34,6 @@ jobs:
       - run: npm run test:backup
       - run: npm run test:themes
       - run: npm run test:backgrounds
+      # Full staging regression including cloud save, account API and export.
+      # Runs in this self-hosted runner's checkout on the secondary disk.
+      - run: bash scripts/local-ci.sh

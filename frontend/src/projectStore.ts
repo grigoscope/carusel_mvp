@@ -78,7 +78,8 @@ export function sanitizeDraft(value: unknown): Draft {
     for (const [id,source] of Object.entries(value.backgroundAssets).slice(0,20)) {
       if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id) || typeof source !== "string" ||
         source.length > 1_600_000 ||
-        !/^(data:image\\/(?:png|jpeg);base64,)/.test(source)) continue;
+        !(source.startsWith("data:image/png;base64,") ||
+          source.startsWith("data:image/jpeg;base64,"))) continue;
       if (totalBytes + source.length > 8_000_000) break;
       backgroundAssets[id] = source;
       totalBytes += source.length;

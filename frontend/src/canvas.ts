@@ -1,7 +1,7 @@
 import { fontFamilyFor } from "./fontCatalog.js";
 import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
-import { drawRichText } from "./richText.js";
+import { drawRichText, measureRichLines } from "./richText.js";
 import { computeSlideTextLayout } from "./textLayout.js";
 import { imageSizing, clampImageScale } from "./editorSizing.js";
 
@@ -203,7 +203,12 @@ export function drawSlide(
     ctx.save();
     if (note.rotation) {
       const blockWidth=Math.min(note.width * width,width-note.x*width);
-      const cx=note.x*width+blockWidth/2,cy=note.y*height+lineHeight/2;
+      const lineCount=Math.max(1,measureRichLines(ctx,note.text,blockWidth,fontSize,400,
+        fontFamilyFor(note.font)).length);
+      // Rotation origin matches the on-canvas editable text box (including multiline).
+      const boxHeight=Math.max(fontSize*1.6,lineCount*lineHeight);
+      const cx=note.x*width+blockWidth/2;
+      const cy=note.y*height-fontSize*.85+boxHeight/2;
       ctx.translate(cx,cy);ctx.rotate(note.rotation*Math.PI/180);ctx.translate(-cx,-cy);
     }
     drawRichText(ctx, note.text, note.x * width, note.y * height,

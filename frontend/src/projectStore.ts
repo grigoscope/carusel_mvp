@@ -21,6 +21,8 @@ export interface Draft {
   slides: Slide[];
   /** Background data URLs stored once and referenced by slide backgroundId. */
   backgroundAssets?: Record<string, string>;
+  /** Default background selected in the design step, shared by generated slides. */
+  designBackgroundId?: string;
   /** Kept as a fixed value to read/write legacy local projects safely. */
   compositionMode: "cards";
   ideaSlides: Slide[];
@@ -195,7 +197,9 @@ export function sanitizeDraft(value: unknown): Draft {
           createLocalId
         ),
     slides,
-    backgroundAssets
+    backgroundAssets,
+    designBackgroundId: typeof value.designBackgroundId === "string" && backgroundAssets[value.designBackgroundId]
+      ? value.designBackgroundId : undefined
   };
 }
 

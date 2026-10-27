@@ -108,6 +108,7 @@ export default function App() {
   const [selectedFooter, setSelectedFooter] = useState<"handle" | "page" | null>(null);
   const [pendingBackground, setPendingBackground] = useState<{source:string;slideId:string} | null>(null);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
+  const designBackgroundInputRef = useRef<HTMLInputElement>(null);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -945,6 +946,42 @@ export default function App() {
     })}));
   }
 
+  async function chooseDesignBackground(file: File): Promise<void> {
+    if (imageBusy || exportBusy) return;
+    setImageBusy(true);
+    setError("");
+    try {
+      const source = await optimizeImageFile(file);
+      await loadSlideImage(source);
+      const existingId=Object.entries(draft.backgroundAssets ?? {})
+        .find(([,value]) => value === source)?.[0];
+      const id=existingId ?? createLocalId();
+      const nextAssets={...(draft.backgroundAssets ?? {}),[id]:source};
+      const byteCount=Object.values(nextAssets).reduce((sum,image)=>sum+image.length,0);
+      if (byteCount > 8_000_000) throw new Error("Лимит фонов проекта: 8 МБ.");
+      setDraft(old => ({
+        ...old,
+        backgroundAssets:{...(old.backgroundAssets ?? {}),[id]:source},
+        designBackgroundId:id,
+        slides:old.slides.map(slide=>({...slide,backgroundId:id}))
+      }));
+      setNotice("Свой фон выбран для всех карточек. В редакторе можно изменить отдельную карточку.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить фон.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function clearDesignBackground(): void {
+    setDraft(old=>({
+      ...old,
+      designBackgroundId:undefined,
+      slides:old.slides.map(slide=>slide.backgroundId === old.designBackgroundId
+        ? {...slide,backgroundId:undefined} : slide)
+    }));
+  }
+
   async function prepareBackground(file: File, slideId: string): Promise<void> {
     if (imageBusy || exportBusy) return;
     setImageBusy(true);
@@ -1366,7 +1403,13 @@ export default function App() {
     if (exportBusy || !canProceed(draft)) return;
     try {
       const prepared = reconcileComposedSlides(ideaSlides, slides);
-      setDraft(old => ({ ...old, topic: prepared[0].title, slides: prepared }));
+      setDraft(old => ({
+        ...old,
+        topic:prepared[0].title,
+        slides:prepared.map(slide=>({
+          ...slide, backgroundId:slide.backgroundId ?? old.designBackgroundId
+        }))
+      }));
       setActive(0);
       setStep(3);
       setNotice("Карточки готовы. Редактируй текст прямо на слайде.");
@@ -1848,6 +1891,30 @@ export default function App() {
                   <strong>{({ midnight: "Midnight", paper: "Paper", electric: "Electric", editorial: "Editorial", latte: "Latte", clay: "Clay", sage: "Sage", sunset: "Sunset", ocean: "Ocean", aurora: "Aurora", noir: "Noir", blush: "Blush", forest: "Forest", frost: "Frost" } as Record<ThemeName, string>)[name]}</strong>
                 </button>
               ))}
+            </div>
+            <div className="design-upload-background">
+              <label htmlFor="design-background-input">Свой фон для карусели</label>
+              <p>Выбери JPG, PNG или WEBP. Фон будет установлен на все карточки, а в редакторе его можно заменить отдельно.</p>
+              <input ref={designBackgroundInputRef} id="design-background-input"
+                type="file" accept="image/jpeg,image/png,image/webp"
+                onChange={event=>{
+                  const file=event.currentTarget.files?.[0];
+                  event.currentTarget.value="";
+                  if(file)void chooseDesignBackground(file);
+                }}/>
+              <div className="design-background-actions">
+                <button type="button" className="btn" disabled={imageBusy}
+                  onClick={()=>designBackgroundInputRef.current?.click()}>
+                  {draft.designBackgroundId ? "Заменить фон" : "Загрузить фон"}
+                </button>
+                {draft.designBackgroundId && <button className="btn" type="button"
+                  onClick={clearDesignBackground}>Убрать фон</button>}
+              </div>
+              {draft.designBackgroundId && draft.backgroundAssets?.[draft.designBackgroundId] && (
+                <img className="design-background-thumb"
+                  src={draft.backgroundAssets[draft.designBackgroundId]}
+                  alt="Выбранный фон карусели"/>
+              )}
             </div>
             <label htmlFor="handle">Подпись / аккаунт</label>
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />

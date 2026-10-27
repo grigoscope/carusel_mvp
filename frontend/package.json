@@ -25,7 +25,8 @@
     "test:ai": "tsc src/aiCarousel.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/aiCarousel.test.mjs",
     "test:voice": "tsc src/voiceLevel.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/voiceLevel.test.mjs",
     "test:lifecycle": "tsc src/projectLifecycle.ts src/projectStore.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/projectLifecycle.test.mjs",
-    "test:backgrounds": "tsc src/backgrounds.ts src/projectStore.ts src/fontCatalog.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/backgrounds.test.mjs"
+    "test:backgrounds": "tsc src/backgrounds.ts src/projectStore.ts src/fontCatalog.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/backgrounds.test.mjs",
+    "test:transforms": "tsc src/editorTransforms.ts src/fontCatalog.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/editorTransforms.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

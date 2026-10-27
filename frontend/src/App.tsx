@@ -2243,12 +2243,6 @@ export default function App() {
                         <button type="button" onClick={() => transformImage({flipY:true})} title="Отразить вертикально">⇅</button>
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
                       </div>
-                      <div className="selection-nudge" role="group" aria-label="Переместить изображение">
-                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
-                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
-                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
-                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
-                      </div>
                       {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (
                         <button key={corner} type="button"
                           className={`image-resize-handle handle-${corner}`}
@@ -2272,6 +2266,7 @@ export default function App() {
                           aria-label="Редактировать вставленный текст"
                           style={{...overlay,color:themes[theme].foreground,
                             fontFamily:fontFamilyFor(note.font),
+                            transform:`rotate(${note.rotation??0}deg)`,
                             background:themes[theme].background,lineHeight:1.28}}
                           value={note.text} maxLength={1500}
                           onChange={event=>updateFloatingText(note.id,{text:event.target.value})}
@@ -2280,6 +2275,7 @@ export default function App() {
                       ) : (
                         <button key={note.id} type="button" className="floating-note-hit"
                           style={{...overlay,fontFamily:fontFamilyFor(note.font),
+                            transform:`rotate(${note.rotation??0}deg)`,
                             minHeight:(size*1.6/dimensions.height*100)+"%"}}
                           aria-label="Выбрать вставленный текст" title="Редактировать блок"
                           onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);setBackgroundSelected(false);setSelectedFooter(null);}}>
@@ -2303,11 +2299,7 @@ export default function App() {
                           const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
                           if(note)updateFloatingText(note.id,{fontScale:Math.min(3,note.fontScale+.1)});
                         }}>A+</button>
-                        <button type="button" onClick={()=>nudgeSelection(0,-10)}>↑</button>
-                        <button type="button" onClick={()=>nudgeSelection(-10,0)}>←</button>
-                        <button type="button" onClick={()=>nudgeSelection(10,0)}>→</button>
-                        <button type="button" onClick={()=>nudgeSelection(0,10)}>↓</button>
-                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
+                                                                                                                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
                       </div>
                     )}
                     {editingText && selected && selectedTextRect && textSelectionStyle && (
@@ -2339,7 +2331,10 @@ export default function App() {
                   )}
                   {textSelected && selectedTextRect && textSelectionStyle && (
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
-                      <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
+                      <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"
+                        anchor={{x:selectedTextRect.x,y:selectedTextRect.top,
+                          width:selectedTextRect.width,height:selectedTextRect.height}}>
+                        <div className="text-floating-toolbar">
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <select aria-label="Шрифт выделенной надписи"
                           value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
@@ -2362,13 +2357,8 @@ export default function App() {
                         <button type="button" aria-label="Уменьшить текстовый блок" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
-                      </div>
-                      <div className="selection-nudge" role="group" aria-label="Переместить текст">
-                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
-                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
-                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
-                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
-                      </div>
+                        </div>
+                      </CanvasFloatingControls>
                       {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
                         <button key={corner} type="button" className={`text-resize-handle handle-${corner}`}
                           aria-label={"Изменить размер блока: " + corner}
@@ -2377,6 +2367,28 @@ export default function App() {
                           onPointerUp={endTextResize} onPointerCancel={endTextResize} />
                       ))}
                     </div>
+                  )}
+                  {selectedTransformRect && (
+                    <CanvasFloatingControls canvas={previewRef.current} anchor={selectedTransformRect} kind="gizmo">
+                      <div className="transform-gizmo" role="group" aria-label="Управление объектом">
+                        <button type="button" className="transform-gizmo-button"
+                          title="Перетаскивай, чтобы переместить объект"
+                          aria-label="Перетащить объект"
+                          onPointerDown={event=>startTransform(event,"move")}
+                          onPointerMove={moveTransform}
+                          onPointerUp={endTransform} onPointerCancel={endTransform}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>
+                        </button>
+                        <button type="button" className="transform-gizmo-button"
+                          title="Перетаскивай по кругу, чтобы повернуть. Shift: шаг 15°"
+                          aria-label="Повернуть объект"
+                          onPointerDown={event=>startTransform(event,"rotate")}
+                          onPointerMove={moveTransform}
+                          onPointerUp={endTransform} onPointerCancel={endTransform}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-3-6M20 4v6h-6"/></svg>
+                        </button>
+                      </div>
+                    </CanvasFloatingControls>
                   )}
                 </div>
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}

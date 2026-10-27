@@ -36,6 +36,7 @@ class ProjectView(BaseModel):
 
 class ProjectDetail(ProjectView):
     draft: dict[str, Any]
+    revision: str
 
 class EmailRequest(BaseModel):
     email: str = Field(min_length=5, max_length=320)

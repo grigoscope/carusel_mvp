@@ -14,10 +14,11 @@ import { AccountUnavailableDialog } from "./AccountUnavailableDialog";
 import { initialAccountDialogOpen, mailLinkNeedsAccountRetry, parseAccountEmailLink, shouldAttemptEmailVerification, watchAccountEmailLinks, type AccountEmailLink } from "./authLink";
 import {
   accountFeatureAvailable, currentAccount, logoutAccount, verifyEmail, AccountError,
-  listCloudProjects, getCloudProject, storeCloudProject, generatePremiumCarousel,
+  listCloudProjects, getCloudProject, storeCloudProject, updateCloudProject, deleteCloudProject, generatePremiumCarousel,
   type Account
 } from "./accountApi";
 import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer";
+import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
@@ -27,9 +28,9 @@ import { imageSizing, clampImageScale, clampTextFontScale } from "./editorSizing
 import { historyShortcut, useDraftHistory } from "./history";
 import { IdeaSlideCard } from "./IdeaSlideCard";
 import { applyComposerPreset, composerPresets, moveIdeaCardToGap, targetDropGap, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
-import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
+import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
-import { shouldKeepNewProject, type PendingProjectAction } from "./projectLifecycle";
+import type { PendingProjectAction } from "./projectLifecycle";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2 | 3;
@@ -46,7 +47,16 @@ function downloadBlob(blob: Blob, filename: string): void {
 }
 
 export default function App() {
-  const [projects, setProjects] = useState<LocalProject[]>(readProjects);
+  // Cloud is authoritative. Browser storage is read only for explicit one-time legacy migration.
+  const [projects, setProjects] = useState<LocalProject[]>([]);
+  const [legacyProjects, setLegacyProjects] = useState<LocalProject[]>(readProjects);
+  const [cloudLoaded, setCloudLoaded] = useState(false);
+  const [cloudLoadError, setCloudLoadError] = useState("");
+  const [saveState, setSaveState] = useState<CloudSaveState>("saved");
+  const [saveFailure, setSaveFailure] = useState("");
+  const cloudQueueRef = useRef<CloudWriteQueue | null>(null);
+  const lastQueuedDraftsRef = useRef(new Map<string, string>());
+  const currentAccountIdRef = useRef<string | null>(null);
   const [projectSearch, setProjectSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
@@ -70,7 +80,6 @@ export default function App() {
   currentDraftRef.current = draft;
   const currentProjectIdRef = useRef(projectId);
   currentProjectIdRef.current = projectId;
-  const [storageWarning, setStorageWarning] = useState(false);
   const [active, setActive] = useState(0);
   const draggingSlideRef = useRef<string | null>(null);
   const draggingIdeaRef = useRef<string | null>(null);
@@ -88,7 +97,6 @@ export default function App() {
   const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
   const [pendingProjectAction, setPendingProjectAction] = useState<PendingProjectAction | null>(null);
-  const pendingNewProjectRef = useRef<LocalProject | null>(null);
   const [emailVerificationError, setEmailVerificationError] = useState("");
   const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
   // Prevent replaying one-time verification during React StrictMode effect replays.
@@ -235,42 +243,118 @@ export default function App() {
     })();
   }, [accountsAvailable, emailLink]);
 
-  // A pristine newly opened editor is not a saved project. It becomes a
-  // real local project only after the first meaningful change, so returning
-  // immediately to the dashboard never leaves an unwanted blank tile.
+  currentAccountIdRef.current = account?.id ?? null;
+  if (!cloudQueueRef.current) {
+    cloudQueueRef.current = new CloudWriteQueue(updateCloudProject, (state, failure) => {
+      setSaveState(state);
+      if (state === "saved") setSaveFailure("");
+      if (state === "error") {
+        setSaveFailure(failure instanceof Error ? failure.message : "Ошибка облачного сохранения.");
+      }
+    });
+  }
+  const cloudQueue = cloudQueueRef.current;
+  const cloudLoadRequestRef = useRef(0);
+
+  async function reloadCloudWorkspace(): Promise<void> {
+    if (!account) return;
+    const accountId = account.id;
+    const requestId = ++cloudLoadRequestRef.current;
+    // Capture the current editor snapshot before refreshing from the server.
+    queueOpenDraft();
+    setCloudLoaded(false);
+    setCloudLoadError("");
+    try {
+      // Never discard unsaved edits in memory just to refresh the server list.
+      await cloudQueue.flush();
+      const summary = await listCloudProjects();
+      const revisions = new Map<string, string>();
+      const restored = await collectMissingCloudProjects([], summary, async id => {
+        const result = await getCloudProject(id);
+        revisions.set(id, result.revision);
+        return result;
+      });
+      if (currentAccountIdRef.current !== accountId ||
+          requestId !== cloudLoadRequestRef.current) return;
+      cloudQueue.reset();
+      lastQueuedDraftsRef.current.clear();
+      for (const project of restored.incoming) {
+        cloudQueue.register(project.id, revisions.get(project.id) ?? "");
+        lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
+      }
+      setProjects(restored.incoming);
+      const openId = currentProjectIdRef.current;
+      if (openId) {
+        const refreshed = restored.incoming.find(project => project.id === openId);
+        if (refreshed) resetDraft(refreshed.draft);
+        else {
+          setProjectId(null);
+          resetDraft(emptyDraft());
+          setStep(0);
+        }
+      }
+      setCloudLoaded(true);
+    } catch (cause) {
+      if (currentAccountIdRef.current === accountId &&
+          requestId === cloudLoadRequestRef.current) {
+        setCloudLoadError(cause instanceof Error ? cause.message : "Облако недоступно.");
+      }
+    }
+  }
+
   useEffect(() => {
-    if (!projectId) return;
-    const pending = pendingNewProjectRef.current;
-    if (pending?.id === projectId) {
-      if (!shouldKeepNewProject(draft, pending.draft)) return;
-      pendingNewProjectRef.current = null;
-      const updated = {...pending, draft, updatedAt:Date.now()};
-      const next = [updated,...currentProjectsRef.current];
-      // Persist the FIRST change immediately to avoid losing it if the page
-      // closes before the batched 350 ms autosave fires.
-      if(!persistProjects(next))setStorageWarning(true);
-      setProjects(previous => previous.some(p=>p.id===updated.id)
-        ? previous : [updated,...previous]);
+    if (!account) {
+      ++cloudLoadRequestRef.current;
+      cloudQueue.reset();
+      lastQueuedDraftsRef.current.clear();
+      setProjects([]);
+      setCloudLoaded(false);
+      setCloudLoadError("");
       return;
     }
+    void reloadCloudWorkspace();
+  }, [account?.id]);
+
+  // Editor changes remain only in React memory until acknowledged by Neon.
+  useEffect(() => {
+    if (!projectId || !cloudLoaded) return;
     setProjects(previous => previous.map(project => project.id === projectId
       ? { ...project, draft, updatedAt: Date.now() }
       : project));
-  }, [draft, projectId]);
+  }, [draft, projectId, cloudLoaded]);
 
-  // Batch rapid drag/resize updates so large base64 pictures are not written
-  // to localStorage on every pointer movement. Flush on page hide as a safeguard.
+  // A single queue debounces edits, serializes writes and uses If-Match.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setStorageWarning(!persistProjects(projects));
-    }, 350);
-    const flush = () => { persistProjects(projects); };
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pagehide", flush);
+    if (!account || !cloudLoaded) return;
+    for (const project of projects) {
+      if (!cloudQueue.revision(project.id)) continue;
+      const encoded = JSON.stringify(project.draft);
+      if (lastQueuedDraftsRef.current.get(project.id) === encoded) continue;
+      lastQueuedDraftsRef.current.set(project.id, encoded);
+      cloudQueue.enqueue(project.id, project.draft);
+    }
+  }, [projects, account?.id, cloudLoaded]);
+
+  // Retry transient interruptions once the browser regains connectivity.
+  useEffect(() => {
+    const online = () => {
+      if (cloudQueue.hasUnsaved()) void cloudQueue.flush().catch(() => undefined);
     };
-  }, [projects]);
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [cloudQueue]);
+
+  // The browser cannot guarantee completion of async requests during unload.
+  // Warn rather than pretending an unsaved cloud change was persisted.
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!cloudQueue.hasUnsaved()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [cloudQueue]);
 
   useEffect(() => {
     if (!projectId || premiumOpen) return;
@@ -291,69 +375,73 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [projectId, premiumOpen, canUndo, canRedo, undo, redo]);
 
-  /** Never remove or overwrite a browser project as a side effect of signing in. */
-  function localProjectsSnapshot(): LocalProject[] {
-    return projects.map(project => project.id === projectId
-      ? { ...project, draft } : project);
-  }
-
+  /** Legacy browser storage is read-only until the owner deliberately migrates it. */
   async function backupToAccount(): Promise<string> {
-    if (!account) throw new Error("Сначала войди в аккаунт.");
+    if (!account || !cloudLoaded) throw new Error("Войди в аккаунт и дождись загрузки облака.");
+    if (!legacyProjects.length) return "Старых проектов на устройстве нет.";
     const existing = await listCloudProjects();
-    const result = await backupNewProjects(localProjectsSnapshot(), existing,
+    const result = await backupNewProjects(legacyProjects, existing,
       (id, projectDraft) => storeCloudProject(id, projectDraft));
-    return result.copied
-      ? "В облако добавлено " + result.copied + " проектов. " +
-        (result.skipped ? "Пропущено: " + result.skipped + " (уже есть или достигнут лимит)." : "Локальные копии сохранены.")
-      : "Новых копий нет. Проекты с одинаковыми ID не перезаписываются.";
+    if (result.skipped === 0 && result.copied === legacyProjects.length) {
+      const checked = await listCloudProjects();
+      if (legacyProjects.every(project => checked.some(item => item.id === project.id))) {
+        // Only after ALL copies have reached Neon do we clear the old
+        // browser-only storage. A partial or failed migration leaves it intact.
+        localStorage.removeItem("swipelab_projects_v1");
+        localStorage.removeItem("carusel_draft_v1");
+        setLegacyProjects([]);
+      }
+    }
+    await reloadCloudWorkspace();
+    return result.skipped
+      ? "В облако добавлено " + result.copied + ". Старые копии оставлены в браузере: " +
+        result.skipped + " проектов не перенесены (дубликат ID или лимит)."
+      : "Все " + result.copied + " старых проектов сохранены в облаке.";
   }
 
   async function importFromAccount(onlyCloudId?: string): Promise<string> {
     if (!account) throw new Error("Сначала войди в аккаунт.");
-    const snapshotProjects = currentProjectsRef.current;
-    const snapshotDraft = currentDraftRef.current;
-    const snapshotProjectId = currentProjectIdRef.current;
-    const snapshot = localProjectsSnapshot();
-    const remote = await listCloudProjects();
-    const selected = onlyCloudId ? remote.filter(entry => entry.id === onlyCloudId) : remote;
-    if (onlyCloudId && selected.length === 0) {
-      throw new Error("Проект больше не найден в облаке. Обнови список.");
+    if (onlyCloudId) {
+      const target = currentProjectsRef.current.find(project => project.id === onlyCloudId);
+      if (!target) throw new Error("Проект ещё не загружен. Обнови облачный список.");
+      setAccountDialogOpen(false);
+      openProject(target);
+      return "Проект открыт из облака.";
     }
-    const result = await collectMissingCloudProjects(snapshot, selected, getCloudProject);
-    if (snapshotProjects !== currentProjectsRef.current ||
-        snapshotDraft !== currentDraftRef.current ||
-        snapshotProjectId !== currentProjectIdRef.current) {
-      throw new Error("За время загрузки проекты изменились. Ничего не перезаписано — повтори перенос.");
-    }
-    if (result.incoming.length === 0) {
-      return onlyCloudId
-        ? "Этот проект уже есть на устройстве или достигнут лимит в 40 проектов. Ничего не перезаписано."
-        : "Новых проектов нет. Совпадающие проекты не перезаписываются.";
-    }
-    const merged = [...snapshot, ...result.incoming];
-    if (!persistProjects(merged)) {
-      throw new Error("Недостаточно места в браузере. Существующие проекты не изменены.");
-    }
-    setProjects(merged);
-    return onlyCloudId
-      ? "Проект загружен на устройство. Все существующие проекты сохранены."
-      : "На устройство добавлено " + result.copied + " проектов. " +
-        (result.skipped ? "Пропущено: " + result.skipped + "." : "") +
-        " Все старые проекты сохранены.";
+    await reloadCloudWorkspace();
+    return "Список проектов обновлён из облака. Ничего не сохранялось в браузере.";
+  }
+
+  /** Ensure the newest editor state is queued even during rapid navigation. */
+  function queueOpenDraft(): void {
+    const id = currentProjectIdRef.current;
+    if (!id || !currentAccountIdRef.current || !cloudLoaded || !cloudQueue.revision(id)) return;
+    const latest = currentDraftRef.current;
+    const encoded = JSON.stringify(latest);
+    if (lastQueuedDraftsRef.current.get(id) === encoded) return;
+    lastQueuedDraftsRef.current.set(id, encoded);
+    cloudQueue.enqueue(id, latest);
+    setProjects(previous => previous.map(project =>
+      project.id === id ? {...project, draft: latest, updatedAt: Date.now()} : project));
   }
 
   async function signOutOfAccount(): Promise<void> {
+    queueOpenDraft();
+    await cloudQueue.flush();
     await logoutAccount();
+    cloudQueue.reset();
+    lastQueuedDraftsRef.current.clear();
     setAccount(null);
+    setProjects([]);
+    setCloudLoaded(false);
     setResumePremiumAfterLogin(false);
-    pendingNewProjectRef.current=null;
     backToDashboard();
   }
 
   // Replay exactly the requested action after a successful login or email
   // verification. Closing the auth dialog cancels the pending action.
   useEffect(()=>{
-    if(!account || !pendingProjectAction)return;
+    if(!account || !cloudLoaded || !pendingProjectAction)return;
     const action=pendingProjectAction;
     setPendingProjectAction(null);
     setAccountDialogOpen(false);
@@ -365,7 +453,7 @@ export default function App() {
     if(!target)return;
     if(action.kind==="open")openProject(target);
     if(action.kind==="duplicate")duplicateProject(target);
-  },[account,pendingProjectAction]);
+  },[account,cloudLoaded,pendingProjectAction]);
 
   useEffect(()=>{
     if(!account || !resumePremiumAfterLogin)return;
@@ -381,7 +469,11 @@ export default function App() {
   }
 
   function requireProjectAccount(action:PendingProjectAction):boolean {
-    if(account)return true;
+    if (account && cloudLoaded) return true;
+    if (account) {
+      setError("Дождись загрузки проектов из облака.");
+      return false;
+    }
     setPendingProjectAction(action);
     setAccountDialogOpen(true);
     return false;
@@ -433,9 +525,10 @@ export default function App() {
       ideaSlides:slides,slides,compositionMode:"cards"
     };
     const updated={...project,draft:nextDraft};
-    const next=[updated,...snapshot];
-    if(!persistProjects(next))throw new Error("Недостаточно места в браузере. Ничего не сохранено.");
-    setProjects(next);
+    const remote = await storeCloudProject(updated.id, updated.draft);
+    cloudQueue.register(updated.id, remote.revision);
+    lastQueuedDraftsRef.current.set(updated.id, JSON.stringify(updated.draft));
+    setProjects([updated, ...currentProjectsRef.current]);
     resetDraft(nextDraft);
     setProjectId(updated.id);
     setStep(1);
@@ -448,27 +541,31 @@ export default function App() {
 
   function createNewProject(): void {
     if(!requireProjectAccount({kind:"new"}))return;
-    startNewProject();
+    void startNewProject();
   }
 
-  function startNewProject():void {
-    if (projects.length >= 40) {
-      setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
+  async function startNewProject(): Promise<void> {
+    if (!account || !cloudLoaded) { setAccountDialogOpen(true); return; }
+    if (currentProjectsRef.current.length >= 40) {
+      setError("Лимит облачных проектов — 40. Удали ненужные перед созданием нового.");
       return;
     }
     try {
       const project = createProject();
-      pendingNewProjectRef.current = project;
-      // Deliberately don't put this blank draft into projects/localStorage.
+      // A project only appears in the UI after Neon has acknowledged it.
+      const remote = await storeCloudProject(project.id, project.draft);
+      cloudQueue.register(project.id, remote.revision);
+      lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
+      setProjects(previous => [project, ...previous]);
       setProjectId(project.id);
       resetDraft(project.draft);
       setActive(0);
       setStep(0);
       setError("");
-      setNotice("");
+      setNotice("Новый проект создан в облаке.");
       closeExportMenu();
-    } catch {
-      setError("Не удалось создать проект. Попробуй ещё раз.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось создать облачный проект.");
     }
   }
 
@@ -484,45 +581,37 @@ export default function App() {
   }
 
   async function importProjectBackupFile(file: File): Promise<void> {
-    if(!account){setAccountDialogOpen(true);return;}
+    if (!account || !cloudLoaded) { setAccountDialogOpen(true); return; }
     if (backupImportBusy) return;
     setBackupImportBusy(true);
-    const snapshot = currentProjectsRef.current;
+    let created = 0;
     try {
-      if (file.size > MAX_BACKUP_BYTES) throw new Error("Размер файла не должен превышать 25 МБ.");
+      await cloudQueue.flush();
+      if (file.size > MAX_BACKUP_BYTES) throw new Error("Файл слишком большой (лимит 25 МБ).");
       const content = await file.text();
-      const incoming = parseProjectBackup(content, snapshot);
-      if (snapshot !== currentProjectsRef.current) {
-        throw new Error("За время чтения файла проекты изменились. Попробуй импорт ещё раз.");
+      const incoming = parseProjectBackup(content, currentProjectsRef.current);
+      for (const project of incoming) {
+        const remote = await storeCloudProject(project.id, project.draft);
+        cloudQueue.register(project.id, remote.revision);
+        lastQueuedDraftsRef.current.set(project.id, JSON.stringify(project.draft));
+        setProjects(previous => [project, ...previous]);
+        created++;
       }
-      const merged = [...incoming, ...snapshot];
-      if (!persistProjects(merged)) {
-        throw new Error("Недостаточно места в браузере. Старые проекты не затронуты.");
-      }
-      setProjects(merged);
       setProjectSearch("");
       setFavoriteOnly(false);
-      setStorageWarning(false);
       setError("");
-      setNotice("Восстановлено проектов: " + incoming.length + ". Исходные проекты не изменены.");
+      setNotice("Импортировано в облако: " + created + ". Старые проекты не перезаписаны.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Не удалось импортировать проекты.");
+      setError((cause instanceof Error ? cause.message : "Не удалось импортировать проекты.") +
+        (created ? " При этом " + created + " проектов уже сохранены в облаке." : ""));
     } finally {
       setBackupImportBusy(false);
     }
   }
 
   function updateSavedProject(updated: LocalProject, noticeMessage: string): void {
-    const next = projects.map(item => item.id === updated.id ? updated : item);
-    if (!persistProjects(next)) {
-      setStorageWarning(true);
-      setError("Не удалось сохранить изменения: не хватает места в браузере.");
-      return;
-    }
-    setProjects(next);
-    setStorageWarning(false);
-    setError("");
-    setNotice(noticeMessage);
+    setProjects(previous => previous.map(project => project.id === updated.id ? updated : project));
+    setNotice(noticeMessage + " Сохраняем в облако…");
     setEditingProjectId(null);
   }
 
@@ -541,34 +630,29 @@ export default function App() {
       favorite ? "Добавлено в избранное." : "Удалено из избранного.");
   }
 
-  function duplicateProject(project: LocalProject): void {
-    if(!requireProjectAccount({kind:"duplicate",id:project.id}))return;
-    if (projects.length >= 40) {
-      setError("Лимит локальных проектов — 40. Удали ненужные перед копированием.");
+  async function duplicateProject(project: LocalProject): Promise<void> {
+    if (!requireProjectAccount({kind: "duplicate", id: project.id})) return;
+    if (currentProjectsRef.current.length >= 40) {
+      setError("Лимит — 40 облачных проектов.");
       return;
     }
     try {
+      await cloudQueue.flush();
       const duplicate = duplicateLocalProject(project);
-      const updated = [duplicate, ...projects];
-      // Save first: QuotaExceededError must not leave a phantom copy in UI.
-      if (!persistProjects(updated)) {
-        setStorageWarning(true);
-        setError("Не хватает места в браузере для копии. Исходный проект сохранён.");
-        return;
-      }
-      setProjects(updated);
-      setStorageWarning(false);
+      const saved = await storeCloudProject(duplicate.id, duplicate.draft);
+      cloudQueue.register(duplicate.id, saved.revision);
+      lastQueuedDraftsRef.current.set(duplicate.id, JSON.stringify(duplicate.draft));
+      setProjects(previous => [duplicate, ...previous]);
       setProjectSearch("");
       setError("");
-      setNotice("Копия проекта создана. Оригинал не изменён.");
-    } catch {
-      setError("Не удалось скопировать проект. Исходный проект сохранён.");
+      setNotice("Копия создана в облаке. Оригинал не изменён.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось скопировать проект.");
     }
   }
 
   function openProject(project: LocalProject): void {
     if(!requireProjectAccount({kind:"open",id:project.id}))return;
-    pendingNewProjectRef.current=null;
     resetDraft(project.draft);
     setProjectId(project.id);
     setActive(0);
@@ -578,26 +662,31 @@ export default function App() {
     closeExportMenu();
   }
 
-  function deleteProject(project: LocalProject): void {
-    if (!window.confirm("Удалить проект «" + projectDisplayName(project) +
+  async function deleteProject(project: LocalProject): Promise<void> {
+    if (!window.confirm("Удалить облачный проект «" + projectDisplayName(project) +
       "»? Это действие нельзя отменить.")) return;
-    const updated = projects.filter(item => item.id !== project.id);
-    if (!persistProjects(updated)) {
-      setStorageWarning(true);
-      setError("Не удалось сохранить удаление. Попробуй ещё раз.");
-      return;
-    }
-    setProjects(updated);
-    setStorageWarning(false);
-    if (projectId === project.id) {
-      setProjectId(null);
-      resetDraft(emptyDraft());
-      setStep(0);
+    try {
+      await cloudQueue.flush();
+      const version = cloudQueue.revision(project.id);
+      if (!version) throw new Error("Неизвестна актуальная версия проекта.");
+      await deleteCloudProject(project.id, version);
+      cloudQueue.remove(project.id);
+      lastQueuedDraftsRef.current.delete(project.id);
+      setProjects(previous => previous.filter(item => item.id !== project.id));
+      if (projectId === project.id) {
+        setProjectId(null);
+        resetDraft(emptyDraft());
+        setStep(0);
+      }
+      setError("");
+      setNotice("Проект удалён из облака.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось удалить проект.");
     }
   }
 
   function backToDashboard(): void {
-    pendingNewProjectRef.current=null;
+    queueOpenDraft();
     setProjectId(null);
     resetDraft(emptyDraft());
     setStep(0);
@@ -1246,14 +1335,14 @@ export default function App() {
           setAccount(signedIn);
           setEmailLink(null);
         }}
-        onSessionInvalidated={() => {setAccount(null);pendingNewProjectRef.current=null;backToDashboard();}}
+        onSessionInvalidated={() => {setAccount(null);backToDashboard();}}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
         onImport={() => importFromAccount()}
         onImportOne={id => importFromAccount(id)}
         onListCloud={listCloudProjects}
         localProjectIds={projects.map(project => project.id)}
-        localCount={projects.length}
+        localCount={legacyProjects.length}
       />}
       {mailLinkNeedsAccountRetry(emailLink, accountFeatureChecked, accountsAvailable) && (
         <div className="auth-mail-unavailable" role="alert">
@@ -1268,15 +1357,23 @@ export default function App() {
           }}>Повторить проверку</button>
         </div>
       )}
-      {(storageWarning || error || notice) && (
-        <div className={"app-toast " + (storageWarning || error ? "toast-error" : "toast-success")}
-          role={storageWarning || error ? "alert" : "status"} aria-live={storageWarning || error ? "assertive" : "polite"}>
+      {(error || cloudLoadError || saveFailure || notice) && (
+        <div className={"app-toast " + (error || cloudLoadError || saveFailure ? "toast-error" : "toast-success")}
+          role={error || cloudLoadError || saveFailure ? "alert" : "status"} aria-live="polite">
           <span className="toast-indicator" aria-hidden="true" />
-          <span className="toast-copy">{storageWarning
-            ? "Изменения не сохраняются. Проверь свободное место в браузере."
-            : error || notice}</span>
-          {!storageWarning && <button type="button" aria-label="Скрыть уведомление"
-            onClick={() => { setError(""); setNotice(""); }}><Icon name="close" size={15}/></button>}
+          <span className="toast-copy">{error || cloudLoadError || saveFailure || notice}</span>
+          {saveFailure && projects.length > 0 && <button type="button"
+            title="Только аварийный экспорт несохранённых изменений, без фонового локального хранения"
+            onClick={() => downloadProjectBackup(projects)}>Скачать копию</button>}
+          {(saveFailure || cloudLoadError) && <button type="button"
+            onClick={() => {
+              if (saveFailure) void cloudQueue.flush().catch(() => undefined);
+              else void reloadCloudWorkspace();
+            }}>Повторить</button>}
+          <button type="button" aria-label="Скрыть уведомление"
+            onClick={() => {setError("");setNotice("");}}>
+            <Icon name="close" size={15}/>
+          </button>
         </div>
       )}
       <header className="topbar">
@@ -1289,7 +1386,12 @@ export default function App() {
           </div>
         </button>
         <div className="header-right">
-          <span className="version"><span className="status-dot" /> Проекты на этом устройстве</span>
+          <span className="version" role="status" aria-live="polite">
+            <span className="status-dot" /> {saveState === "error" ? "Не сохранено в облаке" :
+              saveState === "saving" ? "Сохраняем в облако…" :
+              saveState === "unsaved" ? "Есть несохранённые изменения" :
+              account && cloudLoaded ? "Все изменения в облаке" : "Проекты в облаке"}
+          </span>
           <button type="button" className="account-header-trigger"
             onClick={() => setAccountDialogOpen(true)}
             aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
@@ -1357,6 +1459,20 @@ export default function App() {
               </div>
             </div>
           </div>
+          {account && !cloudLoaded && <div className="projects-empty" role="status">
+            <p>{cloudLoadError || "Загружаем проекты из облака…"}</p>
+            {cloudLoadError && <button type="button" className="btn"
+              onClick={() => void reloadCloudWorkspace()}>Повторить загрузку</button>}
+          </div>}
+          {legacyProjects.length > 0 && <div className="projects-empty" role="status">
+            <strong>Найдены старые проекты в этом браузере: {legacyProjects.length}</strong>
+            <p>Новые проекты хранятся только в облаке. Старые копии останутся нетронутыми до успешного переноса.</p>
+            <button type="button" className="btn" disabled={!account || !cloudLoaded}
+              onClick={() => void backupToAccount().then(setNotice).catch(cause =>
+                setError(cause instanceof Error ? cause.message : "Перенос не удался."))}>
+              Перенести старые проекты в облако
+            </button>
+          </div>}
           <div className="projects-section-title">
             <h2>Мои проекты</h2>
             <div className="projects-backup-actions" aria-label="Резервные копии проектов">
@@ -1367,7 +1483,7 @@ export default function App() {
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
                 onClick={() => {if(account)backupInputRef.current?.click();else setAccountDialogOpen(true);}}
-                title="Импортировать проекты из JSON-файла в этот браузер">
+                title="Импортировать проекты из JSON-файла прямо в облако">
                 <Icon name="download" size={15}/> {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
               </button>
               <input ref={backupInputRef} type="file" accept=".json,application/json"
@@ -1456,7 +1572,8 @@ export default function App() {
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>
               <h3>Здесь будет твоя коллекция.</h3>
-              <p>Создай первый проект. К нему всегда можно вернуться с этого устройства.</p>
+              <p>{account ? "Создай первый облачный проект — он будет доступен после входа с любого устройства."
+                : "Войди в аккаунт, чтобы создавать и хранить проекты только в облаке."}</p>
               <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать <Icon name="arrow-right" size={16}/></button>
             </div>
           )}

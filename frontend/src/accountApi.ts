@@ -12,6 +12,7 @@ export interface RemoteProjectSummary {
 }
 export interface RemoteProject extends RemoteProjectSummary {
   draft: unknown;
+  revision: string;
 }
 
 function csrfToken(): string {
@@ -48,8 +49,9 @@ async function send<T>(path: string, init: RequestInit = {}, mutation = false): 
       403: "Доступ запрещён. Возможно, нужно подтвердить почту.",
       404: "Проект недоступен.",
       409: "Такой email или проект уже существует, либо достигнут лимит.",
-      412: "Копия проекта уже появилась в облаке. Проверь список перед повторной попыткой.",
+      412: "Конфликт версий. Скачай копию несохранённых правок, затем обнови страницу, чтобы не перезаписать изменения с другого устройства.",
       422: "Проверь почту, пароль и размер проекта.",
+      428: "Нужна свежая версия проекта. Перезагрузи облачный список.",
       429: "Слишком много попыток. Попробуй позже.",
       503: "Аккаунты сейчас недоступны."
     };
@@ -130,6 +132,19 @@ export function getCloudProject(id: string): Promise<RemoteProject> {
 export function storeCloudProject(id: string, draft: object): Promise<RemoteProject> {
   return send<RemoteProject>("/projects/" + encodeURIComponent(id), {
     method: "PUT", headers: { "If-None-Match": "*" }, body: JSON.stringify({ draft })
+  }, true);
+}
+
+/** Update only if the remote content is still the version we loaded. */
+export function updateCloudProject(id: string, draft: object, revision: string): Promise<RemoteProject> {
+  return send<RemoteProject>("/projects/" + encodeURIComponent(id), {
+    method: "PUT", headers: { "If-Match": revision }, body: JSON.stringify({ draft })
+  }, true);
+}
+
+export function deleteCloudProject(id: string, revision: string): Promise<void> {
+  return send<void>("/projects/" + encodeURIComponent(id), {
+    method: "DELETE", headers: { "If-Match": revision }
   }, true);
 }
 

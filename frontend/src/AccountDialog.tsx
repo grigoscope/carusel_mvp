@@ -159,7 +159,7 @@ export function AccountDialog({
       const signedIn = await loginAccount(address, password);
       setPassword("");
       onAuthenticated(signedIn);
-      return "Аккаунт подключён. Локальные проекты сохранены.";
+      return "Аккаунт подключён. Загружаем проекты из облака.";
     });
   }
 
@@ -176,19 +176,19 @@ export function AccountDialog({
         <span className="account-tier">Тариф {account.plan === "free" ? "Free" : account.plan}</span>
         <div className="account-cloud-actions">
           <div className="account-cloud-item">
-            <strong>Сохранить новые проекты в облако</strong>
-            <p>Загрузим только отсутствующие проекты. Существующие облачные копии не перезапишем.</p>
+            <strong>Перенести старые проекты из браузера</strong>
+            <p>Найдено старых проектов: {localCount}. Перенесём только отсутствующие в Neon; до успеха локальные копии не удаляем.</p>
             <button type="button" className="btn btn-primary" disabled={busy||localCount===0}
               onClick={() => executeCloudAction(onBackup)}>
-              {busy?"Подождите...":"Сохранить копии"}
+              {busy?"Подождите...":"Перенести в облако"}
             </button>
           </div>
           <div className="account-cloud-item">
-            <strong>Загрузить проекты на это устройство</strong>
-            <p>Добавим недостающие проекты из аккаунта. Локальные изменения останутся нетронутыми.</p>
+            <strong>Облачная библиотека</strong>
+            <p>Обновим список из Neon. Новые проекты не записываются в память браузера для постоянного хранения.</p>
             <button type="button" className="btn" disabled={busy}
               onClick={() => executeCloudAction(onImport)}>
-              {busy?"Подождите...":"Загрузить копии"}
+              {busy?"Подождите...":"Обновить из облака"}
             </button>
           </div>
         </div>
@@ -210,7 +210,6 @@ export function AccountDialog({
             <ul className="account-library-list">
               {cloudProjects.map(project => {
                 const alreadyLocal = localIds.has(project.id);
-                const localFull = localCount >= 40;
                 return <li key={project.id} className="account-library-row">
                   <div className="account-library-details">
                     <strong title={project.topic || "Без названия"}>
@@ -218,37 +217,36 @@ export function AccountDialog({
                     </strong>
                     <small>Изменён {new Date(project.updated_at * 1000).toLocaleDateString("ru-RU")}</small>
                   </div>
-                  {alreadyLocal ? <span className="account-library-local">На устройстве</span>
-                    : <button type="button" className="btn account-library-import"
-                        disabled={busy || cloudLoading || localFull}
-                        title={localFull ? "Достигнут лимит в 40 локальных проектов" : "Добавить без замены существующих"}
-                        onClick={() => executeCloudAction(() => onImportOne(project.id))}>
-                        Загрузить
-                      </button>}
+                  <button type="button" className="btn account-library-import"
+                    disabled={busy || cloudLoading || !alreadyLocal}
+                    title={alreadyLocal ? "Открыть проект из облака" : "Дождись загрузки облачной библиотеки"}
+                    onClick={() => executeCloudAction(() => onImportOne(project.id))}>
+                    Открыть
+                  </button>
                 </li>;
               })}
             </ul>
           ) : !cloudLoading && !cloudProblem ? (
-            <p className="account-library-note">Пока нет облачных копий.
-              Нажми «Сохранить копии», чтобы перенести проекты с этого устройства.</p>
+            <p className="account-library-note">В облаке пока нет проектов.
+              Создай новую карусель после входа.</p>
           ) : null}
         </section>
-        <p className="account-privacy-note">Это ручной перенос, не автоматическая синхронизация.
-          Копии на этом устройстве доступны и после выхода из аккаунта.
-          Для общего компьютера лучше использовать отдельный профиль браузера.</p>
+        <p className="account-privacy-note">Все новые проекты хранятся в облаке.
+          Правки автоматически сохраняются в Neon при наличии интернета.
+          Не закрывай вкладку, пока видишь предупреждение о несохранённых изменениях.</p>
         {message && <p className={"account-result"+(problem?" account-problem":"")} role="status">{message}</p>}
         <button type="button" className="account-signout" disabled={busy}
           onClick={() => void execute(async () => {
             await onSignedOut();
-            return "Ты вышел из аккаунта. Локальные проекты сохранены.";
+            return "Ты вышел из аккаунта. Все сохранённые проекты остались в облаке.";
           })}>Выйти из аккаунта</button>
       </> : <>
         <h2 id="account-title">{mode==="verify"?"Подтверди почту."
           : mode==="reset"?"Новый пароль."
           : mode==="recovery"?"Восстановим доступ."
           : mode==="register"?"Создай своё пространство.":"Рады видеть тебя снова."}</h2>
-        <p className="account-subtitle">Проекты можно создавать без регистрации.
-          Аккаунт нужен для ручных облачных копий между устройствами.</p>
+        <p className="account-subtitle">Для создания проектов нужен аккаунт.
+          Все карусели сохраняются в облаке и доступны после входа с другого устройства.</p>
         {mode==="verify" ? <>
           {emailVerificationError
             ? <p className="account-result account-problem" role="alert">

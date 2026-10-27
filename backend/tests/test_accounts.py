@@ -755,3 +755,34 @@ def test_premium_uses_developer_email_by_default_and_rejects_bad_override(client
                        json=request).status_code == 409
 
 
+def test_cloud_revision_guards_stale_editor_writes_and_deletes(client):
+    assert register(client).status_code == 200
+    identifier = str(uuid4())
+    path = f"/api/v1/projects/{identifier}"
+    first = client.put(path, headers={**csrf(client), "If-None-Match": "*"},
+                       json={"draft": {"topic": "Original", "slides": []}})
+    assert first.status_code == 200
+    revision = first.json()["revision"]
+    assert len(revision) == 64
+
+    unguarded = client.put(path, headers=csrf(client),
+                          json={"draft": {"topic": "Unsafe overwrite", "slides": []}})
+    assert unguarded.status_code == 428
+    assert client.get(path).json()["draft"]["topic"] == "Original"
+
+    second = client.put(path, headers={**csrf(client), "If-Match": revision},
+                        json={"draft": {"topic": "Latest from tab A", "slides": []}})
+    assert second.status_code == 200
+    assert second.json()["revision"] != revision
+
+    stale = client.put(path, headers={**csrf(client), "If-Match": revision},
+                       json={"draft": {"topic": "Stale tab B", "slides": []}})
+    assert stale.status_code == 412
+    assert client.get(path).json()["draft"]["topic"] == "Latest from tab A"
+
+    stale_delete = client.delete(path, headers={**csrf(client), "If-Match": revision})
+    assert stale_delete.status_code == 412
+    correct_revision = second.json()["revision"]
+    assert client.delete(path, headers={**csrf(client), "If-Match": correct_revision}).status_code == 204
+    assert client.put(path, headers={**csrf(client), "If-Match": correct_revision},
+                      json={"draft": {"topic": "Resurrect", "slides": []}}).status_code == 412

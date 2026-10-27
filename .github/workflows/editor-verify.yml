@@ -6,6 +6,11 @@ on:
       - 'frontend/**'
       - '.github/workflows/editor-verify.yml'
 
+# New commits supersede older runs of this PR, preventing a runner backlog.
+concurrency:
+  group: editor-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend:
     # Dedicated Ubuntu runner hosted on the user's secondary disk.

@@ -170,17 +170,18 @@ export function drawSlide(
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(pad, 76, 44, 9);
+  const paintCtx=ctx;
   function drawTextBlock(key:"eyebrow"|"title"|"body",source:string) {
     const rect=layout[key];
     const rotation=slide.textBlocks?.[key]?.rotation ?? 0;
-    ctx.save();
+    paintCtx.save();
     if (rotation) {
       const cx=rect.x+rect.width/2,cy=rect.top+rect.height/2;
-      ctx.translate(cx,cy);ctx.rotate(rotation*Math.PI/180);ctx.translate(-cx,-cy);
+      paintCtx.translate(cx,cy);paintCtx.rotate(rotation*Math.PI/180);paintCtx.translate(-cx,-cy);
     }
-    const result=drawRichText(ctx,source,rect.x,rect.baseline,rect.width,rect.fontSize,
+    const result=drawRichText(paintCtx,source,rect.x,rect.baseline,rect.width,rect.fontSize,
       rect.lineHeight,rect.maxLines,rect.weight,rect.fontFamily);
-    ctx.restore();
+    paintCtx.restore();
     return result;
   }
   if (hiddenEditingBlock !== "eyebrow") drawTextBlock("eyebrow",(slide.eyebrow || "SWIPELAB").toUpperCase());

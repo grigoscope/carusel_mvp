@@ -64,9 +64,9 @@ export function parseInlineMarkdown(value: string): RichSpan[] {
   return spans;
 }
 
-export function fontForSpan(size: number, weight: number, span: RichSpan): string {
+export function fontForSpan(size: number, weight: number, span: RichSpan, family = "Arial, sans-serif"): string {
   const bold = span.bold || weight >= 650;
-  return `${span.italic ? "italic " : ""}${bold ? 800 : weight} ${Math.round(size * (span.scale || 1))}px ${span.code ? "monospace" : "Arial, sans-serif"}`;
+  return `${span.italic ? "italic " : ""}${bold ? 800 : weight} ${Math.round(size * (span.scale || 1))}px ${span.code ? "monospace" : family}`;
 }
 
 export interface RichLine { spans: RichSpan[]; width: number; }
@@ -86,14 +86,15 @@ export function measureRichLines(
   source: string,
   maxWidth: number,
   fontSize: number,
-  weight = 400
+  weight = 400,
+  family = "Arial, sans-serif"
 ): RichLine[] {
   const lines: RichLine[] = [];
   let line: RichSpan[] = [];
   let width = 0;
   const pushLine = () => {lines.push({spans:line,width});line=[];width=0;};
   const measure = (token: RichSpan): number => {
-    ctx.font=fontForSpan(fontSize,weight,token);
+    ctx.font=fontForSpan(fontSize,weight,token,family);
     return ctx.measureText(token.text).width;
   };
   const put = (token: RichSpan, chunkWidth: number) => {
@@ -131,14 +132,15 @@ export function drawRichText(
   fontSize: number,
   lineHeight: number,
   maxLines: number,
-  weight = 400
+  weight = 400,
+  family = "Arial, sans-serif"
 ): { endY:number; lines:number } {
-  const all=measureRichLines(ctx,source,width,fontSize,weight);
+  const all=measureRichLines(ctx,source,width,fontSize,weight,family);
   const drawn=all.slice(0,Math.max(1,maxLines));
   drawn.forEach((line,index)=>{
     let left=x;
     for (const span of line.spans) {
-      ctx.font=fontForSpan(fontSize,weight,span);
+      ctx.font=fontForSpan(fontSize,weight,span,family);
       ctx.fillText(span.text,left,baseline+index*lineHeight);
       const spanWidth=ctx.measureText(span.text).width;
       if (span.underline) {

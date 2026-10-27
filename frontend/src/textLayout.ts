@@ -27,7 +27,8 @@ export function clampTextPlacement(value: TextBlockPlacement): TextBlockPlacemen
     y: constrain(Number.isFinite(value.y) ? value.y : .3,.03,.94),
     width: constrain(Number.isFinite(value.width) ? value.width : .65,.16,.92),
     fontScale: clampTextFontScale(value.fontScale),
-    ...(value.font ? {font:value.font} : {})
+    ...(value.font ? {font:value.font} : {}),
+    ...(typeof value.rotation === "number" && Number.isFinite(value.rotation) ? {rotation:((Math.round(value.rotation*10)/10%360)+360)%360} : {})
   };
 }
 

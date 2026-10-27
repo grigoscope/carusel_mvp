@@ -7,6 +7,8 @@ import { PremiumDialog } from "./PremiumDialog";
 import { AiCarouselDialog } from "./AiCarouselDialog";
 import { shouldShowAiHint, type AiCarouselInput } from "./aiCarousel";
 import { Icon } from "./Icon";
+import { CanvasFloatingControls } from "./CanvasFloatingControls";
+import { angleFromCenter, hitRotatedRect, normalizeAngle, rotatedBounds, rotationDelta, type Rectangle } from "./editorTransforms";
 import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
 import { ProjectSearchDialog } from "./ProjectSearchDialog";
@@ -21,7 +23,7 @@ import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer"
 import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
-import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, type FontId } from "./fontCatalog";
+import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFont, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -117,11 +119,19 @@ export default function App() {
   const [pendingBackground, setPendingBackground] = useState<{source:string;slideId:string} | null>(null);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
   const designBackgroundInputRef = useRef<HTMLInputElement>(null);
+  const mullerInputRef = useRef<HTMLInputElement>(null);
+  const applyMullerRef = useRef<(() => void) | null>(null);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
   const [editingFloatingId, setEditingFloatingId] = useState<string | null>(null);
   const pasteLocationRef = useRef<{x:number;y:number}|null>(null);
+  const transformRef = useRef<{
+    pointerId:number;slideId:string;type:"image"|"text"|"floating";
+    key?:TextBlockKey;noteId?:string;mode:"move"|"rotate";
+    clientX:number;clientY:number;startX:number;startY:number;rotation:number;
+    centerX:number;centerY:number;startAngle:number;
+  }|null>(null);
   const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
@@ -151,11 +161,8 @@ export default function App() {
   const picture = selected?.image && selected.imageMode !== "background"
     ? illustrationBounds(selected, dimensions.width, dimensions.height, imageForBounds)
     : null;
-  const pictureVisualBounds = picture && (selected?.imageRotation ?? 0) % 180 !== 0
-    ? {x:picture.x+(picture.width-picture.height)/2,
-       y:picture.y+(picture.height-picture.width)/2,
-       width:picture.height,height:picture.width}
-    : picture;
+  const pictureVisualBounds = picture
+    ? rotatedBounds(picture,selected?.imageRotation ?? 0) : null;
   const selectionStyle = pictureVisualBounds ? {
     left: (pictureVisualBounds.x / dimensions.width * 100) + "%",
     top: (pictureVisualBounds.y / dimensions.height * 100) + "%",
@@ -172,8 +179,23 @@ export default function App() {
     left: `${selectedTextRect.x / dimensions.width * 100}%`,
     top: `${selectedTextRect.top / dimensions.height * 100}%`,
     width: `${selectedTextRect.width / dimensions.width * 100}%`,
-    height: `${selectedTextRect.height / dimensions.height * 100}%`
+    height: `${selectedTextRect.height / dimensions.height * 100}%`,
+    transform:`rotate(${selected?.textBlocks?.[textSelected!]?.rotation ?? 0}deg)`
   } : undefined;
+  const selectedFloatingNote = selected?.floatingTexts?.find(note => note.id === selectedFloatingId);
+  const selectedTransformRect: Rectangle | null = artworkSelected && pictureVisualBounds
+    ? pictureVisualBounds
+    : textSelected && selectedTextRect
+    ? rotatedBounds({x:selectedTextRect.x,y:selectedTextRect.top,
+        width:selectedTextRect.width,height:selectedTextRect.height},
+        selected?.textBlocks?.[textSelected]?.rotation ?? 0)
+    : selectedFloatingNote
+    ? rotatedBounds({x:selectedFloatingNote.x*dimensions.width,
+        y:selectedFloatingNote.y*dimensions.height-32*selectedFloatingNote.fontScale*.85,
+        width:Math.min(selectedFloatingNote.width,1-selectedFloatingNote.x)*dimensions.width,
+        height:32*selectedFloatingNote.fontScale*1.6},
+        selectedFloatingNote.rotation??0)
+    : null;
 
   // Email links can navigate to an already mounted SPA without reloading
   // React (hash-only navigation). Pick those links up as well as initial ones.
@@ -895,6 +917,27 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  function selectTypeface(font:FontId,apply:(value:FontId)=>void):void {
+    if(font!=="muller"){apply(font);return;}
+    void restoreMullerFont().then(installed=>{
+      if(installed) {apply(font);return;}
+      applyMullerRef.current=()=>apply("muller");
+      setNotice("Выбери свой лицензированный файл Muller. Он останется только в этом браузере.");
+      mullerInputRef.current?.click();
+    }).catch(()=>setError("Не удалось загрузить Muller из локального хранилища."));
+  }
+
+  async function importMullerFont(file:File):Promise<void> {
+    try {
+      await installMullerFont(file);
+      applyMullerRef.current?.();
+      applyMullerRef.current=null;
+      setNotice("Muller установлен в этом браузере. Файл шрифта не отправляется в облако.");
+    } catch(cause) {
+      setError(cause instanceof Error?cause.message:"Не удалось установить Muller.");
+    }
+  }
+
   function changeTextTypeface(key: TextBlockKey, font: FontId): void {
     if (!selected || !textLayout) return;
     const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
@@ -915,7 +958,7 @@ export default function App() {
       slide.id === slideId ? {...slide,pageLabel:value} : slide)}), "slide:"+slideId+":pageLabel");
   }
 
-  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId}>): void {
+  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId;rotation:number}>): void {
     if (!selected) return;
     const slideId=selected.id;
     setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
@@ -1197,13 +1240,7 @@ export default function App() {
     const point = pointerLocation(event);
     if (selected.image && selected.imageMode !== "background" && loadedArtworkRef.current) {
       const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-      const visual = (selected.imageRotation ?? 0) % 180 !== 0
-        ? {x:bounds.x+(bounds.width-bounds.height)/2,
-           y:bounds.y+(bounds.height-bounds.width)/2,
-           width:bounds.height,height:bounds.width}
-        : bounds;
-      if (point.x >= visual.x && point.x <= visual.x + visual.width &&
-          point.y >= visual.y && point.y <= visual.y + visual.height) {
+      if (hitRotatedRect(point.x,point.y,bounds,selected.imageRotation??0)) {
         setArtworkSelected(true);
         setBackgroundSelected(false);
         setSelectedFooter(null);
@@ -1222,8 +1259,9 @@ export default function App() {
     }
     const field = (["title","body","eyebrow"] as const).find(key => {
       const rect=textLayout?.[key];
-      return rect && point.x>=rect.x-10 && point.x<=rect.x+rect.width+10 &&
-        point.y>=rect.top-10 && point.y<=rect.top+rect.height+10;
+      return rect && hitRotatedRect(point.x,point.y,
+        {x:rect.x,y:rect.top,width:rect.width,height:rect.height},
+        selected.textBlocks?.[key]?.rotation??0,10);
     });
     if (field && textLayout) {
       selectedTextRange.current = null;
@@ -1412,6 +1450,80 @@ export default function App() {
     } : slide)}));
   }
 
+  function startTransform(event: ReactPointerEvent<HTMLButtonElement>,mode:"move"|"rotate"): void {
+    if (!selected || !selectedTransformRect) return;
+    const canvas=previewRef.current,box=canvas?.getBoundingClientRect();
+    if (!box || !canvas || !box.width || !box.height) return;
+    const type=artworkSelected?"image":textSelected?"text":"floating";
+    const config=type==="text"&&textSelected&&selectedTextRect
+      ? selected.textBlocks?.[textSelected] ?? placementForRect(selectedTextRect) : undefined;
+    const note=type==="floating"?selectedFloatingNote:undefined;
+    const x=type==="image"&&picture?picture.x/dimensions.width
+      :type==="text"?config?.x??0:note?.x??0;
+    const y=type==="image"&&picture?picture.y/dimensions.height
+      :type==="text"?config?.y??0:note?.y??0;
+    const rotation=type==="image"?selected.imageRotation??0
+      :type==="text"&&textSelected?selected.textBlocks?.[textSelected]?.rotation??0:note?.rotation??0;
+    const cx=box.left+(selectedTransformRect.x+selectedTransformRect.width/2)*box.width/dimensions.width;
+    const cy=box.top+(selectedTransformRect.y+selectedTransformRect.height/2)*box.height/dimensions.height;
+    beginGesture();
+    setEditingFloatingId(null);
+    event.preventDefault();event.stopPropagation();
+    transformRef.current={pointerId:event.pointerId,slideId:selected.id,type,key:textSelected??undefined,
+      noteId:note?.id,mode,clientX:event.clientX,clientY:event.clientY,startX:x,startY:y,
+      rotation,centerX:cx,centerY:cy,startAngle:angleFromCenter(event.clientX,event.clientY,cx,cy)};
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveTransform(event: ReactPointerEvent<HTMLButtonElement>):void {
+    const gesture=transformRef.current;
+    if(!gesture||gesture.pointerId!==event.pointerId) return;
+    const canvas=previewRef.current,box=canvas?.getBoundingClientRect();
+    if(!canvas||!box?.width||!box.height)return;
+    event.preventDefault();
+    const dx=(event.clientX-gesture.clientX)/box.width;
+    const dy=(event.clientY-gesture.clientY)/box.height;
+    const nextRotation=normalizeAngle(gesture.rotation+rotationDelta(gesture.startAngle,
+      angleFromCenter(event.clientX,event.clientY,gesture.centerX,gesture.centerY)));
+    const rotation=event.shiftKey?normalizeAngle(Math.round(nextRotation/15)*15):nextRotation;
+    const id=gesture.slideId;
+    if (gesture.type==="image") {
+      const maxX=Math.max(0,1-(picture?.width??0)/dimensions.width);
+      const maxY=Math.max(0,1-(picture?.height??0)/dimensions.height);
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id ? gesture.mode==="rotate"
+        ? {...slide,imageRotation:rotation}
+        : {...slide,imageX:Math.max(0,Math.min(maxX,gesture.startX+dx)),
+            imageY:Math.max(0,Math.min(maxY,gesture.startY+dy))}
+        :slide)}));
+    } else if(gesture.type==="text"&&gesture.key){
+      const key=gesture.key;
+      setDraft(old=>({...old,slides:old.slides.map(slide=>{
+        if(slide.id!==id)return slide;
+        const base=slide.textBlocks?.[key] ?? (selectedTextRect ? placementForRect(selectedTextRect) :
+          {x:gesture.startX,y:gesture.startY,width:.6,fontScale:1});
+        const config=gesture.mode==="rotate"
+          ? {...base,rotation}
+          : {...base,x:gesture.startX+dx,y:gesture.startY+dy};
+        return {...slide,textBlocks:{...slide.textBlocks,[key]:clampTextPlacement(config)}};
+      })}));
+    } else if(gesture.noteId){
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id!==id?slide:{
+        ...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id!==gesture.noteId?note:
+          gesture.mode==="rotate"?{...note,rotation}:{
+            ...note,x:Math.max(0,Math.min(1-note.width,gesture.startX+dx)),
+            y:Math.max(.03,Math.min(.94,gesture.startY+dy))})
+      })}));
+    }
+  }
+
+  function endTransform(event:ReactPointerEvent<HTMLButtonElement>):void {
+    if(transformRef.current?.pointerId!==event.pointerId)return;
+    transformRef.current=null;
+    endGesture();
+    if(event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+
   function nudgeSelection(dx: number, dy: number): void {
     if (!selected) return;
     const id = selected.id;
@@ -1589,6 +1701,14 @@ export default function App() {
 
   return (
     <div className="app">
+      <input ref={mullerInputRef} type="file" accept=".woff,.woff2,.ttf,.otf"
+        className="background-file-input" aria-label="Загрузить собственный файл шрифта Muller"
+        onChange={event=>{
+          const file=event.currentTarget.files?.[0];
+          event.currentTarget.value="";
+          if(file)void importMullerFont(file);
+          else applyMullerRef.current=null;
+        }} />
       {pendingBackground && (
         <div className="background-upload-backdrop" onMouseDown={event => {
           if(event.target === event.currentTarget) setPendingBackground(null);
@@ -2126,7 +2246,8 @@ export default function App() {
                       </label>
                       <select id="footer-font-select"
                         value={(selectedFooter === "handle" ? selected.handleFont : selected.pageFont) ?? "arial"}
-                        onChange={event => changeFooterTypeface(selectedFooter,event.target.value as FontId)}>
+                        onChange={event => selectTypeface(event.target.value as FontId,
+                          value => changeFooterTypeface(selectedFooter,value))}>
                         {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                       </select>
                       <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
@@ -2154,12 +2275,6 @@ export default function App() {
                         <button type="button" onClick={() => transformImage({flipY:true})} title="Отразить вертикально">⇅</button>
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
                       </div>
-                      <div className="selection-nudge" role="group" aria-label="Переместить изображение">
-                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
-                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
-                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
-                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
-                      </div>
                       {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (
                         <button key={corner} type="button"
                           className={`image-resize-handle handle-${corner}`}
@@ -2183,6 +2298,7 @@ export default function App() {
                           aria-label="Редактировать вставленный текст"
                           style={{...overlay,color:themes[theme].foreground,
                             fontFamily:fontFamilyFor(note.font),
+                            transform:`rotate(${note.rotation??0}deg)`,
                             background:themes[theme].background,lineHeight:1.28}}
                           value={note.text} maxLength={1500}
                           onChange={event=>updateFloatingText(note.id,{text:event.target.value})}
@@ -2191,6 +2307,7 @@ export default function App() {
                       ) : (
                         <button key={note.id} type="button" className="floating-note-hit"
                           style={{...overlay,fontFamily:fontFamilyFor(note.font),
+                            transform:`rotate(${note.rotation??0}deg)`,
                             minHeight:(size*1.6/dimensions.height*100)+"%"}}
                           aria-label="Выбрать вставленный текст" title="Редактировать блок"
                           onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);setBackgroundSelected(false);setSelectedFooter(null);}}>
@@ -2203,7 +2320,8 @@ export default function App() {
                         <label htmlFor="floating-font-select">Шрифт</label>
                         <select id="floating-font-select"
                           value={selected.floatingTexts?.find(item=>item.id===selectedFloatingId)?.font ?? "arial"}
-                          onChange={event => updateFloatingText(selectedFloatingId,{font:event.target.value as FontId})}>
+                          onChange={event => selectTypeface(event.target.value as FontId,
+                            value => updateFloatingText(selectedFloatingId,{font:value}))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         <button type="button" onClick={()=>{
@@ -2214,11 +2332,7 @@ export default function App() {
                           const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
                           if(note)updateFloatingText(note.id,{fontScale:Math.min(3,note.fontScale+.1)});
                         }}>A+</button>
-                        <button type="button" onClick={()=>nudgeSelection(0,-10)}>↑</button>
-                        <button type="button" onClick={()=>nudgeSelection(-10,0)}>←</button>
-                        <button type="button" onClick={()=>nudgeSelection(10,0)}>→</button>
-                        <button type="button" onClick={()=>nudgeSelection(0,10)}>↓</button>
-                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
+                                                                                                                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
                       </div>
                     )}
                     {editingText && selected && selectedTextRect && textSelectionStyle && (
@@ -2250,11 +2364,15 @@ export default function App() {
                   )}
                   {textSelected && selectedTextRect && textSelectionStyle && (
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
-                      <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
+                      <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"
+                        anchor={{x:selectedTextRect.x,y:selectedTextRect.top,
+                          width:selectedTextRect.width,height:selectedTextRect.height}}>
+                        <div className="text-floating-toolbar">
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <select aria-label="Шрифт выделенной надписи"
                           value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
-                          onChange={event => changeTextTypeface(textSelected,event.target.value as FontId)}>
+                          onChange={event => selectTypeface(event.target.value as FontId,
+                            value => changeTextTypeface(textSelected,value))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         <button type="button" title="Редактировать на слайде"
@@ -2273,13 +2391,8 @@ export default function App() {
                         <button type="button" aria-label="Уменьшить текстовый блок" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
-                      </div>
-                      <div className="selection-nudge" role="group" aria-label="Переместить текст">
-                        <button type="button" aria-label="Вверх" onClick={() => nudgeSelection(0,-10)}>↑</button>
-                        <button type="button" aria-label="Влево" onClick={() => nudgeSelection(-10,0)}>←</button>
-                        <button type="button" aria-label="Вправо" onClick={() => nudgeSelection(10,0)}>→</button>
-                        <button type="button" aria-label="Вниз" onClick={() => nudgeSelection(0,10)}>↓</button>
-                      </div>
+                        </div>
+                      </CanvasFloatingControls>
                       {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
                         <button key={corner} type="button" className={`text-resize-handle handle-${corner}`}
                           aria-label={"Изменить размер блока: " + corner}
@@ -2288,6 +2401,38 @@ export default function App() {
                           onPointerUp={endTextResize} onPointerCancel={endTextResize} />
                       ))}
                     </div>
+                  )}
+                  {selectedTransformRect && (
+                    <CanvasFloatingControls canvas={previewRef.current} anchor={selectedTransformRect} kind="gizmo">
+                      <div className="transform-gizmo" role="group" aria-label="Управление объектом">
+                        <button type="button" className="transform-gizmo-button"
+                          title="Перетаскивай, чтобы переместить объект"
+                          aria-label="Перетащить объект"
+                          onKeyDown={event=>{
+                            if(event.key.startsWith("Arrow")){
+                              event.preventDefault();
+                              const moves:Record<string,[number,number]>={
+                                ArrowUp:[0,-10],ArrowDown:[0,10],ArrowLeft:[-10,0],ArrowRight:[10,0]
+                              };
+                              const distance=moves[event.key];
+                              if(distance)nudgeSelection(...distance);
+                            }
+                          }}
+                          onPointerDown={event=>startTransform(event,"move")}
+                          onPointerMove={moveTransform}
+                          onPointerUp={endTransform} onPointerCancel={endTransform}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>
+                        </button>
+                        <button type="button" className="transform-gizmo-button"
+                          title="Перетаскивай по кругу, чтобы повернуть. Shift: шаг 15°"
+                          aria-label="Повернуть объект"
+                          onPointerDown={event=>startTransform(event,"rotate")}
+                          onPointerMove={moveTransform}
+                          onPointerUp={endTransform} onPointerCancel={endTransform}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-3-6M20 4v6h-6"/></svg>
+                        </button>
+                      </div>
+                    </CanvasFloatingControls>
                   )}
                 </div>
                 <button className="nav-button" aria-label="Следующий слайд" disabled={active === slides.length - 1}

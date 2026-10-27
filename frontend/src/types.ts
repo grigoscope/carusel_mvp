@@ -18,6 +18,7 @@ export interface TextBlockPlacement {
   width: number;
   fontScale: number;
   font?: FontId;
+  rotation?: number;
 }
 export type TextBlockPlacements = Partial<Record<TextBlockKey, TextBlockPlacement>>;
 
@@ -29,6 +30,7 @@ export interface FloatingText {
   width: number;
   fontScale: number;
   font?: FontId;
+  rotation?: number;
 }
 
 export interface Slide {

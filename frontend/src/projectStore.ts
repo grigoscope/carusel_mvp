@@ -132,7 +132,8 @@ export function sanitizeDraft(value: unknown): Draft {
               y: clamp(note.y,.35,.03,.94),
               width: clamp(note.width,.6,.15,.9),
               fontScale: clamp(note.fontScale,1,.5,3),
-              font: isFontId(note.font) ? note.font : undefined
+              font: isFontId(note.font) ? note.font : undefined,
+              rotation: typeof note.rotation === "number" && Number.isFinite(note.rotation) ? ((Math.round(note.rotation*10)/10%360)+360)%360 : undefined
             };
           }) : undefined,
       textBlocks: isObject(item.textBlocks)
@@ -148,7 +149,8 @@ export function sanitizeDraft(value: unknown): Draft {
               y: bounded(config.y, .25, .03, .94),
               width: bounded(config.width, .65, .16, .92),
               fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX),
-              ...(isFontId(config.font) ? {font:config.font} : {})
+              ...(isFontId(config.font) ? {font:config.font} : {}),
+              ...(typeof config.rotation === "number" && Number.isFinite(config.rotation) ? {rotation:((Math.round(config.rotation*10)/10%360)+360)%360} : {})
             }]] as const;
           }))
         : undefined

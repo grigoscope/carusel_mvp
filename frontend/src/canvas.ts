@@ -1,7 +1,7 @@
 import { fontFamilyFor } from "./fontCatalog.js";
 import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
-import { drawRichText } from "./richText.js";
+import { drawRichText, measureRichLines } from "./richText.js";
 import { computeSlideTextLayout } from "./textLayout.js";
 import { imageSizing, clampImageScale } from "./editorSizing.js";
 
@@ -170,31 +170,51 @@ export function drawSlide(
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(pad, 76, 44, 9);
-  if (hiddenEditingBlock !== "eyebrow") drawRichText(ctx, (slide.eyebrow || "SWIPELAB").toUpperCase(), layout.eyebrow.x,
-    layout.eyebrow.baseline, layout.eyebrow.width, layout.eyebrow.fontSize,
-    layout.eyebrow.lineHeight, layout.eyebrow.maxLines, layout.eyebrow.weight, layout.eyebrow.fontFamily);
+  const paintCtx=ctx;
+  function drawTextBlock(key:"eyebrow"|"title"|"body",source:string) {
+    const rect=layout[key];
+    const rotation=slide.textBlocks?.[key]?.rotation ?? 0;
+    paintCtx.save();
+    if (rotation) {
+      const cx=rect.x+rect.width/2,cy=rect.top+rect.height/2;
+      paintCtx.translate(cx,cy);paintCtx.rotate(rotation*Math.PI/180);paintCtx.translate(-cx,-cy);
+    }
+    const result=drawRichText(paintCtx,source,rect.x,rect.baseline,rect.width,rect.fontSize,
+      rect.lineHeight,rect.maxLines,rect.weight,rect.fontFamily);
+    paintCtx.restore();
+    return result;
+  }
+  if (hiddenEditingBlock !== "eyebrow") drawTextBlock("eyebrow",(slide.eyebrow || "SWIPELAB").toUpperCase());
 
   ctx.fillStyle = p.foreground;
   const titleEnd = hiddenEditingBlock === "title"
     ? layout.title.baseline + layout.title.height
-    : drawRichText(ctx, slide.title || "Без заголовка", layout.title.x,
-        layout.title.baseline, layout.title.width, layout.title.fontSize,
-        layout.title.lineHeight, layout.title.maxLines, layout.title.weight, layout.title.fontFamily).endY;
+    : drawTextBlock("title",slide.title || "Без заголовка").endY;
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(layout.title.x, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
-  if (hiddenEditingBlock !== "body") drawRichText(ctx, slide.body, layout.body.x,
-    layout.body.baseline, layout.body.width, layout.body.fontSize,
-    layout.body.lineHeight, layout.body.maxLines, layout.body.weight, layout.body.fontFamily);
+  if (hiddenEditingBlock !== "body") drawTextBlock("body",slide.body);
   for (const note of slide.floatingTexts ?? []) {
     if (note.id === hiddenFloatingTextId) continue;
     ctx.fillStyle = p.foreground;
     const fontSize = 32 * note.fontScale;
     const lineHeight = fontSize * 1.28;
+    ctx.save();
+    if (note.rotation) {
+      const blockWidth=Math.min(note.width * width,width-note.x*width);
+      const lineCount=Math.max(1,measureRichLines(ctx,note.text,blockWidth,fontSize,400,
+        fontFamilyFor(note.font)).length);
+      // Rotation origin matches the on-canvas editable text box (including multiline).
+      const boxHeight=Math.max(fontSize*1.6,lineCount*lineHeight);
+      const cx=note.x*width+blockWidth/2;
+      const cy=note.y*height-fontSize*.85+boxHeight/2;
+      ctx.translate(cx,cy);ctx.rotate(note.rotation*Math.PI/180);ctx.translate(-cx,-cy);
+    }
     drawRichText(ctx, note.text, note.x * width, note.y * height,
       Math.min(note.width * width, width - note.x * width),
       fontSize, lineHeight, 100, 400, fontFamilyFor(note.font));
+    ctx.restore();
   }
   if (bounds && illustration) {
     // PNG/WEBP transparency stays visible. Do not 'cover' crop screenshots,

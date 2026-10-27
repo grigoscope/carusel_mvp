@@ -7,6 +7,8 @@ import { PremiumDialog } from "./PremiumDialog";
 import { AiCarouselDialog } from "./AiCarouselDialog";
 import { shouldShowAiHint, type AiCarouselInput } from "./aiCarousel";
 import { Icon } from "./Icon";
+import { CanvasFloatingControls } from "./CanvasFloatingControls";
+import { angleFromCenter, hitRotatedRect, normalizeAngle, rotatedBounds, rotationDelta, type Rectangle } from "./editorTransforms";
 import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
 import { ProjectSearchDialog } from "./ProjectSearchDialog";
@@ -122,6 +124,12 @@ export default function App() {
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
   const [editingFloatingId, setEditingFloatingId] = useState<string | null>(null);
   const pasteLocationRef = useRef<{x:number;y:number}|null>(null);
+  const transformRef = useRef<{
+    pointerId:number;slideId:string;type:"image"|"text"|"floating";
+    key?:TextBlockKey;noteId?:string;mode:"move"|"rotate";
+    clientX:number;clientY:number;startX:number;startY:number;rotation:number;
+    centerX:number;centerY:number;startAngle:number;
+  }|null>(null);
   const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const selectedTextRange = useRef<{key: TextBlockKey; start: number; end: number} | null>(null);
   const [artworkMetrics, setArtworkMetrics] = useState<{src:string; width:number; height:number} | null>(null);
@@ -151,11 +159,8 @@ export default function App() {
   const picture = selected?.image && selected.imageMode !== "background"
     ? illustrationBounds(selected, dimensions.width, dimensions.height, imageForBounds)
     : null;
-  const pictureVisualBounds = picture && (selected?.imageRotation ?? 0) % 180 !== 0
-    ? {x:picture.x+(picture.width-picture.height)/2,
-       y:picture.y+(picture.height-picture.width)/2,
-       width:picture.height,height:picture.width}
-    : picture;
+  const pictureVisualBounds = picture
+    ? rotatedBounds(picture,selected?.imageRotation ?? 0) : null;
   const selectionStyle = pictureVisualBounds ? {
     left: (pictureVisualBounds.x / dimensions.width * 100) + "%",
     top: (pictureVisualBounds.y / dimensions.height * 100) + "%",
@@ -172,8 +177,23 @@ export default function App() {
     left: `${selectedTextRect.x / dimensions.width * 100}%`,
     top: `${selectedTextRect.top / dimensions.height * 100}%`,
     width: `${selectedTextRect.width / dimensions.width * 100}%`,
-    height: `${selectedTextRect.height / dimensions.height * 100}%`
+    height: `${selectedTextRect.height / dimensions.height * 100}%`,
+    transform:`rotate(${selected?.textBlocks?.[textSelected!]?.rotation ?? 0}deg)`
   } : undefined;
+  const selectedFloatingNote = selected?.floatingTexts?.find(note => note.id === selectedFloatingId);
+  const selectedTransformRect: Rectangle | null = artworkSelected && pictureVisualBounds
+    ? pictureVisualBounds
+    : textSelected && selectedTextRect
+    ? rotatedBounds({x:selectedTextRect.x,y:selectedTextRect.top,
+        width:selectedTextRect.width,height:selectedTextRect.height},
+        selected?.textBlocks?.[textSelected]?.rotation ?? 0)
+    : selectedFloatingNote
+    ? rotatedBounds({x:selectedFloatingNote.x*dimensions.width,
+        y:selectedFloatingNote.y*dimensions.height-32*selectedFloatingNote.fontScale*.85,
+        width:Math.min(selectedFloatingNote.width,1-selectedFloatingNote.x)*dimensions.width,
+        height:32*selectedFloatingNote.fontScale*1.6},
+        selectedFloatingNote.rotation??0)
+    : null;
 
   // Email links can navigate to an already mounted SPA without reloading
   // React (hash-only navigation). Pick those links up as well as initial ones.
@@ -915,7 +935,7 @@ export default function App() {
       slide.id === slideId ? {...slide,pageLabel:value} : slide)}), "slide:"+slideId+":pageLabel");
   }
 
-  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId}>): void {
+  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId;rotation:number}>): void {
     if (!selected) return;
     const slideId=selected.id;
     setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
@@ -1197,13 +1217,7 @@ export default function App() {
     const point = pointerLocation(event);
     if (selected.image && selected.imageMode !== "background" && loadedArtworkRef.current) {
       const bounds = illustrationBounds(selected, dimensions.width, dimensions.height, loadedArtworkRef.current);
-      const visual = (selected.imageRotation ?? 0) % 180 !== 0
-        ? {x:bounds.x+(bounds.width-bounds.height)/2,
-           y:bounds.y+(bounds.height-bounds.width)/2,
-           width:bounds.height,height:bounds.width}
-        : bounds;
-      if (point.x >= visual.x && point.x <= visual.x + visual.width &&
-          point.y >= visual.y && point.y <= visual.y + visual.height) {
+      if (hitRotatedRect(point.x,point.y,bounds,selected.imageRotation??0)) {
         setArtworkSelected(true);
         setBackgroundSelected(false);
         setSelectedFooter(null);
@@ -1222,8 +1236,9 @@ export default function App() {
     }
     const field = (["title","body","eyebrow"] as const).find(key => {
       const rect=textLayout?.[key];
-      return rect && point.x>=rect.x-10 && point.x<=rect.x+rect.width+10 &&
-        point.y>=rect.top-10 && point.y<=rect.top+rect.height+10;
+      return rect && hitRotatedRect(point.x,point.y,
+        {x:rect.x,y:rect.top,width:rect.width,height:rect.height},
+        selected.textBlocks?.[key]?.rotation??0,10);
     });
     if (field && textLayout) {
       selectedTextRange.current = null;
@@ -1410,6 +1425,80 @@ export default function App() {
       imageFlipX: change.flipX ? !slide.imageFlipX : slide.imageFlipX,
       imageFlipY: change.flipY ? !slide.imageFlipY : slide.imageFlipY
     } : slide)}));
+  }
+
+  function startTransform(event: ReactPointerEvent<HTMLButtonElement>,mode:"move"|"rotate"): void {
+    if (!selected || !selectedTransformRect) return;
+    const canvas=previewRef.current,box=canvas?.getBoundingClientRect();
+    if (!box || !canvas || !box.width || !box.height) return;
+    const type=artworkSelected?"image":textSelected?"text":"floating";
+    const config=type==="text"&&textSelected&&selectedTextRect
+      ? selected.textBlocks?.[textSelected] ?? placementForRect(selectedTextRect) : undefined;
+    const note=type==="floating"?selectedFloatingNote:undefined;
+    const x=type==="image"&&picture?picture.x/dimensions.width
+      :type==="text"?config?.x??0:note?.x??0;
+    const y=type==="image"&&picture?picture.y/dimensions.height
+      :type==="text"?config?.y??0:note?.y??0;
+    const rotation=type==="image"?selected.imageRotation??0
+      :type==="text"&&textSelected?selected.textBlocks?.[textSelected]?.rotation??0:note?.rotation??0;
+    const cx=box.left+(selectedTransformRect.x+selectedTransformRect.width/2)*box.width/dimensions.width;
+    const cy=box.top+(selectedTransformRect.y+selectedTransformRect.height/2)*box.height/dimensions.height;
+    beginGesture();
+    setEditingFloatingId(null);
+    event.preventDefault();event.stopPropagation();
+    transformRef.current={pointerId:event.pointerId,slideId:selected.id,type,key:textSelected??undefined,
+      noteId:note?.id,mode,clientX:event.clientX,clientY:event.clientY,startX:x,startY:y,
+      rotation,centerX:cx,centerY:cy,startAngle:angleFromCenter(event.clientX,event.clientY,cx,cy)};
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveTransform(event: ReactPointerEvent<HTMLButtonElement>):void {
+    const gesture=transformRef.current;
+    if(!gesture||gesture.pointerId!==event.pointerId) return;
+    const canvas=previewRef.current,box=canvas?.getBoundingClientRect();
+    if(!canvas||!box?.width||!box.height)return;
+    event.preventDefault();
+    const dx=(event.clientX-gesture.clientX)/box.width;
+    const dy=(event.clientY-gesture.clientY)/box.height;
+    const nextRotation=normalizeAngle(gesture.rotation+rotationDelta(gesture.startAngle,
+      angleFromCenter(event.clientX,event.clientY,gesture.centerX,gesture.centerY)));
+    const rotation=event.shiftKey?normalizeAngle(Math.round(nextRotation/15)*15):nextRotation;
+    const id=gesture.slideId;
+    if (gesture.type==="image") {
+      const maxX=Math.max(0,1-(picture?.width??0)/dimensions.width);
+      const maxY=Math.max(0,1-(picture?.height??0)/dimensions.height);
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id ? gesture.mode==="rotate"
+        ? {...slide,imageRotation:rotation}
+        : {...slide,imageX:Math.max(0,Math.min(maxX,gesture.startX+dx)),
+            imageY:Math.max(0,Math.min(maxY,gesture.startY+dy))}
+        :slide)}));
+    } else if(gesture.type==="text"&&gesture.key){
+      const key=gesture.key;
+      setDraft(old=>({...old,slides:old.slides.map(slide=>{
+        if(slide.id!==id)return slide;
+        const base=slide.textBlocks?.[key] ?? (selectedTextRect ? placementForRect(selectedTextRect) :
+          {x:gesture.startX,y:gesture.startY,width:.6,fontScale:1});
+        const config=gesture.mode==="rotate"
+          ? {...base,rotation}
+          : {...base,x:gesture.startX+dx,y:gesture.startY+dy};
+        return {...slide,textBlocks:{...slide.textBlocks,[key]:clampTextPlacement(config)}};
+      })}));
+    } else if(gesture.noteId){
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id!==id?slide:{
+        ...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id!==gesture.noteId?note:
+          gesture.mode==="rotate"?{...note,rotation}:{
+            ...note,x:Math.max(0,Math.min(1-note.width,gesture.startX+dx)),
+            y:Math.max(.03,Math.min(.94,gesture.startY+dy))})
+      })}));
+    }
+  }
+
+  function endTransform(event:ReactPointerEvent<HTMLButtonElement>):void {
+    if(transformRef.current?.pointerId!==event.pointerId)return;
+    transformRef.current=null;
+    endGesture();
+    if(event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
   function nudgeSelection(dx: number, dy: number): void {

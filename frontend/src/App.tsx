@@ -8,7 +8,8 @@ import { AiCarouselDialog } from "./AiCarouselDialog";
 import { shouldShowAiHint, type AiCarouselInput } from "./aiCarousel";
 import { Icon } from "./Icon";
 import { CanvasFloatingControls } from "./CanvasFloatingControls";
-import { angleFromCenter, hitRotatedRect, normalizeAngle, rotatedBounds, rotationDelta, type Rectangle } from "./editorTransforms";
+import { angleFromCenter, hitRotatedRect, normalizeAngle, rotatedBounds, rotationDelta, floatingTextRect, type Rectangle } from "./editorTransforms";
+import { measureRichLines } from "./richText";
 import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
 import { ProjectSearchDialog } from "./ProjectSearchDialog";
@@ -183,18 +184,20 @@ export default function App() {
     transform:`rotate(${selected?.textBlocks?.[textSelected!]?.rotation ?? 0}deg)`
   } : undefined;
   const selectedFloatingNote = selected?.floatingTexts?.find(note => note.id === selectedFloatingId);
+  const floatingTextGeometry = selectedFloatingNote && canvasContext
+    ? floatingTextRect(selectedFloatingNote, dimensions.width, dimensions.height,
+        measureRichLines(canvasContext, selectedFloatingNote.text,
+          Math.min(selectedFloatingNote.width,1-selectedFloatingNote.x)*dimensions.width,
+          32*selectedFloatingNote.fontScale,400,fontFamilyFor(selectedFloatingNote.font)).length)
+    : null;
   const selectedTransformRect: Rectangle | null = artworkSelected && pictureVisualBounds
     ? pictureVisualBounds
     : textSelected && selectedTextRect
     ? rotatedBounds({x:selectedTextRect.x,y:selectedTextRect.top,
         width:selectedTextRect.width,height:selectedTextRect.height},
         selected?.textBlocks?.[textSelected]?.rotation ?? 0)
-    : selectedFloatingNote
-    ? rotatedBounds({x:selectedFloatingNote.x*dimensions.width,
-        y:selectedFloatingNote.y*dimensions.height-32*selectedFloatingNote.fontScale*.85,
-        width:Math.min(selectedFloatingNote.width,1-selectedFloatingNote.x)*dimensions.width,
-        height:32*selectedFloatingNote.fontScale*1.6},
-        selectedFloatingNote.rotation??0)
+    : selectedFloatingNote && floatingTextGeometry
+    ? rotatedBounds(floatingTextGeometry,selectedFloatingNote.rotation??0)
     : null;
 
   // Email links can navigate to an already mounted SPA without reloading
@@ -2314,26 +2317,30 @@ export default function App() {
                           {note.text}</button>
                       );
                     })}
-                    {selectedFloatingId && selected.floatingTexts?.some(note=>note.id===selectedFloatingId) && (
-                      <div className="floating-note-controls" role="group" aria-label="Управление отдельным текстом">
+                    {selectedFloatingNote && floatingTextGeometry && (
+                      <CanvasFloatingControls canvas={previewRef.current}
+                        anchor={rotatedBounds(floatingTextGeometry,selectedFloatingNote.rotation??0)}
+                        kind="toolbar">
+                        <div className="floating-note-controls" role="group" aria-label="Управление отдельным текстом">
                         <button type="button" onClick={()=>setEditingFloatingId(null)}>Готово</button>
                         <label htmlFor="floating-font-select">Шрифт</label>
                         <select id="floating-font-select"
-                          value={selected.floatingTexts?.find(item=>item.id===selectedFloatingId)?.font ?? "arial"}
+                          value={selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id)?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
-                            value => updateFloatingText(selectedFloatingId,{font:value}))}>
+                            value => updateFloatingText(selectedFloatingNote.id,{font:value}))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         <button type="button" onClick={()=>{
-                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id);
                           if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});
                         }}>A−</button>
                         <button type="button" onClick={()=>{
-                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
+                          const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id);
                           if(note)updateFloatingText(note.id,{fontScale:Math.min(3,note.fontScale+.1)});
                         }}>A+</button>
-                                                                                                                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingId)}>Удалить</button>
-                      </div>
+                        <button type="button" onClick={()=>removeFloatingText(selectedFloatingNote.id)}>Удалить</button>
+                        </div>
+                      </CanvasFloatingControls>
                     )}
                     {editingText && selected && selectedTextRect && textSelectionStyle && (
                     <textarea ref={inlineEditorRef}

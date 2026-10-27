@@ -3,6 +3,7 @@ import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
 import { drawRichText, measureRichLines } from "./richText.js";
 import { computeSlideTextLayout } from "./textLayout.js";
+import { floatingTextRect } from "./editorTransforms.js";
 import { imageSizing, clampImageScale } from "./editorSizing.js";
 
 export interface Palette {
@@ -203,12 +204,10 @@ export function drawSlide(
     ctx.save();
     if (note.rotation) {
       const blockWidth=Math.min(note.width * width,width-note.x*width);
-      const lineCount=Math.max(1,measureRichLines(ctx,note.text,blockWidth,fontSize,400,
-        fontFamilyFor(note.font)).length);
-      // Rotation origin matches the on-canvas editable text box (including multiline).
-      const boxHeight=Math.max(fontSize*1.6,lineCount*lineHeight);
-      const cx=note.x*width+blockWidth/2;
-      const cy=note.y*height-fontSize*.85+boxHeight/2;
+      const lineCount=measureRichLines(ctx,note.text,blockWidth,fontSize,400,
+        fontFamilyFor(note.font)).length;
+      const rect=floatingTextRect(note,width,height,lineCount);
+      const cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
       ctx.translate(cx,cy);ctx.rotate(note.rotation*Math.PI/180);ctx.translate(-cx,-cy);
     }
     drawRichText(ctx, note.text, note.x * width, note.y * height,

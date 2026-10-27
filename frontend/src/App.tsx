@@ -23,7 +23,7 @@ import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer"
 import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
-import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, type FontId } from "./fontCatalog";
+import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFont, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -119,6 +119,8 @@ export default function App() {
   const [pendingBackground, setPendingBackground] = useState<{source:string;slideId:string} | null>(null);
   const backgroundInputRef = useRef<HTMLInputElement>(null);
   const designBackgroundInputRef = useRef<HTMLInputElement>(null);
+  const mullerInputRef = useRef<HTMLInputElement>(null);
+  const applyMullerRef = useRef<(() => void) | null>(null);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -915,6 +917,27 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  function selectTypeface(font:FontId,apply:(value:FontId)=>void):void {
+    if(font!=="muller"){apply(font);return;}
+    void restoreMullerFont().then(installed=>{
+      if(installed) {apply(font);return;}
+      applyMullerRef.current=()=>apply("muller");
+      setNotice("Выбери свой лицензированный файл Muller. Он останется только в этом браузере.");
+      mullerInputRef.current?.click();
+    }).catch(()=>setError("Не удалось загрузить Muller из локального хранилища."));
+  }
+
+  async function importMullerFont(file:File):Promise<void> {
+    try {
+      await installMullerFont(file);
+      applyMullerRef.current?.();
+      applyMullerRef.current=null;
+      setNotice("Muller установлен в этом браузере. Файл шрифта не отправляется в облако.");
+    } catch(cause) {
+      setError(cause instanceof Error?cause.message:"Не удалось установить Muller.");
+    }
+  }
+
   function changeTextTypeface(key: TextBlockKey, font: FontId): void {
     if (!selected || !textLayout) return;
     const current = selected.textBlocks?.[key] ?? placementForRect(textLayout[key]);
@@ -1678,6 +1701,14 @@ export default function App() {
 
   return (
     <div className="app">
+      <input ref={mullerInputRef} type="file" accept=".woff,.woff2,.ttf,.otf"
+        className="background-file-input" aria-label="Загрузить собственный файл шрифта Muller"
+        onChange={event=>{
+          const file=event.currentTarget.files?.[0];
+          event.currentTarget.value="";
+          if(file)void importMullerFont(file);
+          else applyMullerRef.current=null;
+        }} />
       {pendingBackground && (
         <div className="background-upload-backdrop" onMouseDown={event => {
           if(event.target === event.currentTarget) setPendingBackground(null);
@@ -2215,7 +2246,8 @@ export default function App() {
                       </label>
                       <select id="footer-font-select"
                         value={(selectedFooter === "handle" ? selected.handleFont : selected.pageFont) ?? "arial"}
-                        onChange={event => changeFooterTypeface(selectedFooter,event.target.value as FontId)}>
+                        onChange={event => selectTypeface(event.target.value as FontId,
+                          value => changeFooterTypeface(selectedFooter,value))}>
                         {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                       </select>
                       <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
@@ -2288,7 +2320,8 @@ export default function App() {
                         <label htmlFor="floating-font-select">Шрифт</label>
                         <select id="floating-font-select"
                           value={selected.floatingTexts?.find(item=>item.id===selectedFloatingId)?.font ?? "arial"}
-                          onChange={event => updateFloatingText(selectedFloatingId,{font:event.target.value as FontId})}>
+                          onChange={event => selectTypeface(event.target.value as FontId,
+                            value => updateFloatingText(selectedFloatingId,{font:value}))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         <button type="button" onClick={()=>{
@@ -2338,7 +2371,8 @@ export default function App() {
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <select aria-label="Шрифт выделенной надписи"
                           value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
-                          onChange={event => changeTextTypeface(textSelected,event.target.value as FontId)}>
+                          onChange={event => selectTypeface(event.target.value as FontId,
+                            value => changeTextTypeface(textSelected,value))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         <button type="button" title="Редактировать на слайде"

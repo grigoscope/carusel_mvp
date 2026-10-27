@@ -30,3 +30,9 @@ export function removeBackground(draft: Draft, slideId: string): Draft {
 export function backgroundAssetBytes(draft: Draft): number {
   return Object.values(draft.backgroundAssets ?? {}).reduce((size,value) => size+value.length,0);
 }
+
+/** Keep enough space beneath Neon account API's hard 4.5 MB JSON payload cap. */
+export function cloudDraftFits(draft: Draft): boolean {
+  const payload = JSON.stringify({draft});
+  return new TextEncoder().encode(payload).byteLength <= 4_300_000;
+}

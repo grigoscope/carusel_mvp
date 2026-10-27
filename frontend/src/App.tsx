@@ -2408,6 +2408,16 @@ export default function App() {
                         <button type="button" className="transform-gizmo-button"
                           title="Перетаскивай, чтобы переместить объект"
                           aria-label="Перетащить объект"
+                          onKeyDown={event=>{
+                            if(event.key.startsWith("Arrow")){
+                              event.preventDefault();
+                              const moves:Record<string,[number,number]>={
+                                ArrowUp:[0,-10],ArrowDown:[0,10],ArrowLeft:[-10,0],ArrowRight:[10,0]
+                              };
+                              const distance=moves[event.key];
+                              if(distance)nudgeSelection(...distance);
+                            }
+                          }}
                           onPointerDown={event=>startTransform(event,"move")}
                           onPointerMove={moveTransform}
                           onPointerUp={endTransform} onPointerCancel={endTransform}>

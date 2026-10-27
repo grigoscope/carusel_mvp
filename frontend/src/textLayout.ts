@@ -27,7 +27,7 @@ export function clampTextPlacement(value: TextBlockPlacement): TextBlockPlacemen
     y: constrain(Number.isFinite(value.y) ? value.y : .3,.03,.94),
     width: constrain(Number.isFinite(value.width) ? value.width : .65,.16,.92),
     fontScale: clampTextFontScale(value.fontScale),
-    font: value.font
+    ...(value.font ? {font:value.font} : {})
   };
 }
 

@@ -24,7 +24,7 @@ function mockCanvas() {
       return { addColorStop(position, color) { stops.push([position, color]); } };
     },
     beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {}, fillText() {},
-    save() {}, restore() {}, roundRect() {}, clip() {}, drawImage(...args) { result.images++; result.drawnImages.push(args); },
+    save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, roundRect() {}, clip() {}, drawImage(...args) { result.images++; result.drawnImages.push(args); },
     measureText(text) { return { width: String(text).length * 10 }; }
   };
   return { canvas: { width: 0, height: 0, getContext() { return ctx; } }, result };

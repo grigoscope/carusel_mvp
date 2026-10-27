@@ -65,7 +65,7 @@ export async function restoreMullerFont(): Promise<boolean> {
   return true;
 }
 export async function installMullerFont(file:File): Promise<void> {
-  if(!/\\.(woff2?|ttf|otf)$/i.test(file.name)||file.size<100||file.size>2_000_000)
+  if(!/\.(woff2?|ttf|otf)$/i.test(file.name)||file.size<100||file.size>2_000_000)
     throw new Error("Нужен лицензированный файл Muller (.woff2, .woff, .ttf, .otf) до 2 МБ.");
   const bytes=await file.arrayBuffer();
   await registerMuller(bytes);

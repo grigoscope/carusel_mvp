@@ -849,6 +849,8 @@ export default function App() {
     if (!field) return;
     selectedTextRange.current = {key, start: field.selectionStart, end: field.selectionEnd};
     setTextSelected(key);
+    setBackgroundSelected(false);
+    setSelectedFooter(null);
     setSelectedFloatingId(null);
     setEditingFloatingId(null);
     setArtworkSelected(false);
@@ -944,6 +946,43 @@ export default function App() {
     })}));
   }
 
+  async function prepareBackground(file: File, slideId: string): Promise<void> {
+    if (imageBusy || exportBusy) return;
+    setImageBusy(true);
+    setError("");
+    try {
+      const source = await optimizeImageFile(file);
+      await loadSlideImage(source);
+      setPendingBackground({source,slideId});
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить фон.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function confirmBackground(scope: BackgroundScope): void {
+    if (!pendingBackground) return;
+    const next = applyBackground(draft,pendingBackground.slideId,createLocalId(),
+      pendingBackground.source,scope);
+    if (backgroundAssetBytes(next) > 8_000_000) {
+      setError("Для фоновых изображений достигнут лимит проекта (8 МБ).");
+      return;
+    }
+    setDraft(old => applyBackground(old,pendingBackground.slideId,
+      Object.keys(next.backgroundAssets ?? {}).find(id=>!old.backgroundAssets?.[id]) ?? createLocalId(),
+      pendingBackground.source,scope));
+    setPendingBackground(null);
+    setBackgroundSelected(true);
+    setNotice(scope === "all" ? "Фон добавлен на все карточки." : "Фон добавлен на эту карточку.");
+  }
+
+  function clearSelectedBackground(): void {
+    if (!selected) return;
+    setDraft(old => removeBackground(old,selected.id));
+    setNotice("Фон этой карточки удалён.");
+  }
+
   async function insertImage(file: File, targetId: string): Promise<void> {
     if (imageBusy || exportBusy) return;
     setImageBusy(true);
@@ -969,6 +1008,7 @@ export default function App() {
         } : slide)
       }));
       setArtworkSelected(true);
+      setBackgroundSelected(false);
       setTextSelected(null);
       setNotice("Фотография добавлена.");
     } catch {
@@ -1000,7 +1040,8 @@ export default function App() {
         }]
       })}));
       setSelectedFloatingId(id);setEditingFloatingId(id);
-      setTextSelected(null);setArtworkSelected(false);pasteLocationRef.current=null;
+      setTextSelected(null);setArtworkSelected(false);setBackgroundSelected(false);
+      setSelectedFooter(null);pasteLocationRef.current=null;
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -1027,6 +1068,8 @@ export default function App() {
       if (point.x >= visual.x && point.x <= visual.x + visual.width &&
           point.y >= visual.y && point.y <= visual.y + visual.height) {
         setArtworkSelected(true);
+        setBackgroundSelected(false);
+        setSelectedFooter(null);
         setTextSelected(null);
         setSelectedFloatingId(null);
         setEditingFloatingId(null);
@@ -1048,6 +1091,8 @@ export default function App() {
     if (field && textLayout) {
       selectedTextRange.current = null;
       setTextSelected(field);
+      setBackgroundSelected(false);
+      setSelectedFooter(null);
       setSelectedFloatingId(null);
       setEditingFloatingId(null);
       setArtworkSelected(false);
@@ -1063,6 +1108,16 @@ export default function App() {
       return;
     }
     pasteLocationRef.current=point;
+    // Signature and page counter can each have their own font.
+    if (point.y >= dimensions.height - 126 && point.y <= dimensions.height - 50) {
+      setSelectedFooter(point.x < dimensions.width / 2 ? "handle" : "page");
+      setBackgroundSelected(false);
+      setTextSelected(null);setEditingText(null);setArtworkSelected(false);
+      setSelectedFloatingId(null);setEditingFloatingId(null);
+      return;
+    }
+    setSelectedFooter(null);
+    setBackgroundSelected(true);
     setTextSelected(null);setEditingText(null);setArtworkSelected(false);
     setSelectedFloatingId(null);setEditingFloatingId(null);
   }

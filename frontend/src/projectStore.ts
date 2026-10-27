@@ -145,7 +145,7 @@ export function sanitizeDraft(value: unknown): Draft {
               y: bounded(config.y, .25, .03, .94),
               width: bounded(config.width, .65, .16, .92),
               fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX),
-              font: isFontId(config.font) ? config.font : undefined
+              ...(isFontId(config.font) ? {font:config.font} : {})
             }]] as const;
           }))
         : undefined

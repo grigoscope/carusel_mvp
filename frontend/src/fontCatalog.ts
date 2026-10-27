@@ -53,7 +53,7 @@ async function readMullerFont(): Promise<ArrayBuffer|null> {
 async function registerMuller(bytes:ArrayBuffer): Promise<void> {
   const face=new FontFace("SwipeLab Muller",bytes,{weight:"100 900"});
   await face.load();
-  document.fonts.add(face);
+  (document.fonts as FontFaceSet & {add(face:FontFace):void}).add(face);
 }
 let mullerLoaded=false;
 export async function restoreMullerFont(): Promise<boolean> {

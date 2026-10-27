@@ -22,3 +22,17 @@ export function hitRotatedRect(x:number,y:number,rect:Rectangle,angle=0,padding=
   const lx=dx*Math.cos(r)+dy*Math.sin(r), ly=-dx*Math.sin(r)+dy*Math.cos(r);
   return Math.abs(lx)<=rect.width/2+padding&&Math.abs(ly)<=rect.height/2+padding;
 }
+
+/** Same box for text drawing, selection handles and floating toolbars. */
+export function floatingTextRect(note:{
+  x:number;y:number;width:number;fontScale:number
+}, slideWidth:number,slideHeight:number,lineCount:number):Rectangle {
+  const fontSize=32*note.fontScale;
+  const textWidth=Math.max(0,Math.min(note.width*slideWidth,slideWidth-note.x*slideWidth));
+  return {
+    x:note.x*slideWidth,
+    y:note.y*slideHeight-fontSize*.85,
+    width:textWidth,
+    height:Math.max(fontSize*1.6,Math.max(1,lineCount)*fontSize*1.28)
+  };
+}

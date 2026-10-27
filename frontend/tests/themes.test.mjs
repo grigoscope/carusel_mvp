@@ -89,7 +89,11 @@ test("illustration preview and exports draw the uncropped full image at selectio
   const [source,x,y,width,height]=args;
   assert.equal(source,image);
   assert.ok(Math.abs(width/height - 2000/900)<1e-10);
-  assert.ok(width>0 && height>0 && x>=0 && y>=0);
+  // Rotated artwork is drawn at (-width/2, -height/2) after translating
+  // the Canvas origin to the image centre. Negative local coordinates are expected.
+  assert.ok(width>0 && height>0);
+  assert.ok(Math.abs(x + width/2)<1e-10);
+  assert.ok(Math.abs(y + height/2)<1e-10);
 });
 
 test("uploaded background fills slide without removing the inset illustration",()=>{

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {applyBackground,removeBackground,backgroundAssetBytes} from "../.tmp-tests/backgrounds.js";
+import {applyBackground,removeBackground,backgroundAssetBytes,cloudDraftFits} from "../.tmp-tests/backgrounds.js";
 import {emptyDraft,sanitizeDraft} from "../.tmp-tests/projectStore.js";
 import {fontFamilyFor,isFontId} from "../.tmp-tests/fontCatalog.js";
 
@@ -51,4 +51,12 @@ test("unknown background and font identifiers are ignored, old projects survive"
   assert.ok(isFontId("pt-serif"));
   assert.equal(isFontId("custom:url(evil)"),false);
   assert.match(fontFamilyFor("rubik"),/Rubik/);
+});
+
+test("reject new backgrounds beyond safe cloud payload limit",()=>{
+  const draft={...emptyDraft(),slides:cards()};
+  assert.equal(cloudDraftFits(draft),true);
+  assert.equal(cloudDraftFits({...draft,backgroundAssets:{
+    giant:"data:image/jpeg;base64,"+"x".repeat(4_400_000)
+  }}),false);
 });

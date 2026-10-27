@@ -1447,6 +1447,23 @@ export default function App() {
 
   return (
     <div className="app">
+      {pendingBackground && (
+        <div className="background-upload-backdrop" onMouseDown={event => {
+          if(event.target === event.currentTarget) setPendingBackground(null);
+        }}>
+          <section className="background-upload-dialog" role="dialog" aria-modal="true"
+            aria-labelledby="background-upload-title"
+            onKeyDown={event => {if(event.key === "Escape") {event.preventDefault();setPendingBackground(null);}}}>
+            <h2 id="background-upload-title">Куда поставить новый фон?</h2>
+            <p>Изображение будет за текстом. Можно применить его только на эту карточку или сразу на все.</p>
+            <div className="background-dialog-actions">
+              <button type="button" autoFocus onClick={() => confirmBackground("current")}>Только на эту карточку</button>
+              <button type="button" onClick={() => confirmBackground("all")}>На все карточки</button>
+              <button type="button" onClick={() => setPendingBackground(null)}>Отмена</button>
+            </div>
+          </section>
+        </div>
+      )}
       <PremiumDialog open={premiumOpen} account={account}
         onClose={() => setPremiumOpen(false)} onRequireLogin={requirePremiumLogin}/>
       <AiCarouselDialog open={aiDialogOpen} premium={account?.plan === "premium"}
@@ -1878,13 +1895,49 @@ export default function App() {
                     const file = Array.from(event.dataTransfer.files).find(item => item.type.startsWith("image/"));
                     if (file && selected) void insertImage(file, selected.id);
                   }}>
+                  <input ref={backgroundInputRef} type="file" accept="image/png,image/jpeg,image/webp"
+                    className="background-file-input" aria-label="Выбрать изображение для фона"
+                    onChange={event => {
+                      const file=event.currentTarget.files?.[0];
+                      event.currentTarget.value="";
+                      if(file && selected) void prepareBackground(file, selected.id);
+                    }} />
                   <canvas key={selected.id + "-" + theme} ref={previewRef}
                     width={dimensions.width} height={dimensions.height}
                     className={"preview-canvas canvas-reveal surface-canvas" +
                       (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
                     onPointerDown={startPictureDrag} onPointerMove={dragPicture}
                     onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
-                    aria-label="Предпросмотр карточки. Нажми на изображение для редактирования." />
+                    aria-label="Предпросмотр карточки. Нажми на свободную область, чтобы выбрать фон." />
+                  {backgroundSelected && (
+                    <div className="background-selection-outline" aria-label="Выделенный фон">
+                      <div className="background-selection-tools">
+                        <span>Фон карточки</span>
+                        <button type="button" disabled={imageBusy}
+                          onClick={() => backgroundInputRef.current?.click()}>
+                          {selectedBackgroundSource ? "Заменить фон" : "Добавить картинку"}
+                        </button>
+                        {selectedBackgroundSource && (
+                          <button type="button" onClick={clearSelectedBackground}>Убрать фон</button>
+                        )}
+                        <button type="button" aria-label="Снять выделение фона"
+                          onClick={() => setBackgroundSelected(false)}>×</button>
+                      </div>
+                    </div>
+                  )}
+                  {selectedFooter && (
+                    <div className={"footer-font-toolbar footer-font-" + selectedFooter}>
+                      <label htmlFor="footer-font-select">
+                        {selectedFooter === "handle" ? "Шрифт подписи" : "Шрифт нумерации"}
+                      </label>
+                      <select id="footer-font-select"
+                        value={(selectedFooter === "handle" ? selected.handleFont : selected.pageFont) ?? "arial"}
+                        onChange={event => changeFooterTypeface(selectedFooter,event.target.value as FontId)}>
+                        {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                      </select>
+                      <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
+                    </div>
+                  )}
                   {selected.image && selected.imageMode === "background" && (
                     <div className="background-photo-actions">
                       <button type="button" onClick={() => {
@@ -1935,6 +1988,7 @@ export default function App() {
                         <textarea key={note.id} autoFocus className="floating-note-editor"
                           aria-label="Редактировать вставленный текст"
                           style={{...overlay,color:themes[theme].foreground,
+                            fontFamily:fontFamilyFor(note.font),
                             background:themes[theme].background,lineHeight:1.28}}
                           value={note.text} maxLength={1500}
                           onChange={event=>updateFloatingText(note.id,{text:event.target.value})}
@@ -1942,7 +1996,8 @@ export default function App() {
                           onBlur={()=>setEditingFloatingId(null)}/>
                       ) : (
                         <button key={note.id} type="button" className="floating-note-hit"
-                          style={{...overlay,minHeight:(size*1.6/dimensions.height*100)+"%"}}
+                          style={{...overlay,fontFamily:fontFamilyFor(note.font),
+                            minHeight:(size*1.6/dimensions.height*100)+"%"}}
                           aria-label="Выбрать вставленный текст" title="Редактировать блок"
                           onClick={()=>{setSelectedFloatingId(note.id);setEditingFloatingId(note.id);setTextSelected(null);setArtworkSelected(false);}}>
                           {note.text}</button>
@@ -1951,6 +2006,12 @@ export default function App() {
                     {selectedFloatingId && selected.floatingTexts?.some(note=>note.id===selectedFloatingId) && (
                       <div className="floating-note-controls" role="group" aria-label="Управление отдельным текстом">
                         <button type="button" onClick={()=>setEditingFloatingId(null)}>Готово</button>
+                        <label htmlFor="floating-font-select">Шрифт</label>
+                        <select id="floating-font-select"
+                          value={selected.floatingTexts?.find(item=>item.id===selectedFloatingId)?.font ?? "arial"}
+                          onChange={event => updateFloatingText(selectedFloatingId,{font:event.target.value as FontId})}>
+                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        </select>
                         <button type="button" onClick={()=>{
                           const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingId);
                           if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});
@@ -1975,6 +2036,7 @@ export default function App() {
                         fontSize: `${selectedTextRect.fontSize / dimensions.width * 100}cqw`,
                         lineHeight: `${selectedTextRect.lineHeight / dimensions.width * 100}cqw`,
                         fontWeight: selectedTextRect.weight,
+                        fontFamily: selectedTextRect.fontFamily,
                         color: editingText === "body" ? themes[theme].muted : themes[theme].foreground,
                         minHeight: `${selectedTextRect.fontSize * 1.8 / dimensions.height * 100}%`
                       }}
@@ -1996,6 +2058,11 @@ export default function App() {
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
                       <div className={"text-floating-toolbar" + (selectedTextRect.top < 125 ? " toolbar-below" : "")}>
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <select aria-label="Шрифт выделенной надписи"
+                          value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
+                          onChange={event => changeTextTypeface(textSelected,event.target.value as FontId)}>
+                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        </select>
                         <button type="button" title="Редактировать на слайде"
                           onMouseDown={e=>e.preventDefault()}
                           onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>

@@ -2471,6 +2471,13 @@ export default function App() {
                             value => changeTextTypeface(textSelected,value))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
+                        {selected.textBlocks?.[textSelected]?.font==="muller" && (
+                          <select aria-label="Начертание Muller для надписи"
+                            value={selected.textBlocks?.[textSelected]?.fontWeight??(textSelected==="body"?400:800)}
+                            onChange={event=>changeTextWeight(textSelected,Number(event.target.value))}>
+                            {MULLER_WEIGHTS.map(weight=><option key={weight.value} value={weight.value}>{weight.label}</option>)}
+                          </select>
+                        )}
                         <button type="button" title="Редактировать на слайде"
                           onMouseDown={e=>e.preventDefault()}
                           onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>

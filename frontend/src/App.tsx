@@ -2327,6 +2327,20 @@ export default function App() {
           <div className="preview-heading">
             <div><div className="kicker">ПРЕДПРОСМОТР</div><h1>Твоя карусель<span className="heading-period">.</span></h1></div>
             <div className="preview-header-controls">
+              {selected && !!selected.hiddenTextBlocks?.length && (
+                <select className="header-restore-text" aria-label="Вернуть удалённую надпись"
+                  value="" onChange={event=>{
+                    const key=event.currentTarget.value as TextBlockKey;
+                    if(key)restoreTextBlock(key);
+                  }}>
+                  <option value="">Вернуть надпись…</option>
+                  {selected.hiddenTextBlocks.map(key=>(
+                    <option key={key} value={key}>
+                      {key==="title"?"Заголовок":key==="body"?"Основной текст":"Верхняя надпись"}
+                    </option>
+                  ))}
+                </select>
+              )}
               <div className="history-controls" role="group" aria-label="История редактирования">
                 <button type="button" className="history-button" onClick={undo}
                   disabled={!canUndo || imageBusy || !!exportBusy}
@@ -2387,7 +2401,6 @@ export default function App() {
                         </button>
                         {selectedBackgroundSource && (
                           <>
-                            <span className="background-help">Двигай фон пальцем или мышью</span>
                             <label className="background-zoom-label">Масштаб
                               <input type="range" min="1" max="3" step=".05"
                                 aria-label="Масштаб фонового изображения"
@@ -2398,12 +2411,6 @@ export default function App() {
                                     slide.id===id?{...slide,backgroundScale:scale}:slide)}));
                                 }}/>
                             </label>
-                            <button type="button" onClick={()=>{
-                              const id=selected.id;
-                              setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id
-                                ? {...slide,backgroundX:.5,backgroundY:.5,backgroundScale:1}
-                                : slide)}));
-                            }}>По центру</button>
                             <button type="button" onClick={clearSelectedBackground}>Убрать фон</button>
                           </>
                         )}
@@ -2427,6 +2434,21 @@ export default function App() {
                           value => changeFooterTypeface(selectedFooter,value))}>
                         {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                       </select>
+                      {selectedFooter==="page" && (
+                        <input className="footer-page-label-input" aria-label="Номер на карточке"
+                          title="Пустое поле: автоматическая нумерация"
+                          maxLength={40} placeholder={`${String(active+1).padStart(2,"0")} / ${String(slides.length).padStart(2,"0")}`}
+                          value={selected.pageLabel ?? ""}
+                          onChange={event=>updatePageLabel(event.target.value || undefined)}/>
+                      )}
+                      <button type="button" className="font-import-tool"
+                        title="Загрузить свой шрифт" aria-label="Загрузить свой шрифт для подписи"
+                        onClick={()=>customFontInputRef.current?.click()}>
+                        <Icon name="upload" size={14}/>
+                      </button>
+                      <button type="button" className="font-import-tool"
+                        title="Загрузить Muller ZIP" aria-label="Загрузить Muller для подписи"
+                        onClick={()=>mullerInputRef.current?.click()}>M</button>
                       <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
                       </div>
                     </CanvasFloatingControls>
@@ -2515,6 +2537,14 @@ export default function App() {
                               disabled={!mullerStyles.includes(weight.value)}>{weight.label}</option>)}
                           </select>
                         )}
+                        <button type="button" className="font-import-tool" disabled={importingFont}
+                          onClick={()=>customFontInputRef.current?.click()}
+                          title="Загрузить свой шрифт" aria-label="Добавить свой шрифт">
+                          <Icon name="upload" size={14}/> Свой
+                        </button>
+                        <button type="button" className="font-import-tool"
+                          onClick={()=>mullerInputRef.current?.click()}
+                          title="Загрузить Muller ZIP" aria-label="Загрузить Muller">Muller</button>
                         <button type="button" onClick={()=>{
                           const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id);
                           if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});
@@ -2578,6 +2608,16 @@ export default function App() {
                               disabled={!mullerStyles.includes(weight.value)}>{weight.label}</option>)}
                           </select>
                         )}
+                        <button type="button" className="font-import-tool" disabled={importingFont}
+                          onClick={()=>customFontInputRef.current?.click()}
+                          title="Загрузить свой шрифт" aria-label="Добавить свой шрифт">
+                          <Icon name="upload" size={14}/> Свой
+                        </button>
+                        <button type="button" className="font-import-tool"
+                          onClick={()=>mullerInputRef.current?.click()}
+                          title="Загрузить Muller ZIP" aria-label="Загрузить Muller">
+                          Muller
+                        </button>
                         </div>
                         <div className="text-format-row" role="group" aria-label="Форматирование выделенного текста">
                         <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
@@ -2742,45 +2782,6 @@ export default function App() {
                   </div>
                 </div>
               ))}
-            </div>
-          )}
-          {selected && !!selected.hiddenTextBlocks?.length && (
-            <div className="deleted-text-recovery" role="group" aria-label="Восстановить удалённые надписи">
-              <span>Удалённые надписи:</span>
-              {selected.hiddenTextBlocks.map(key=>(
-                <button type="button" key={key} onClick={()=>restoreTextBlock(key)}>
-                  Вернуть {key==="title"?"заголовок":key==="body"?"текст":"верхнюю надпись"}
-                </button>
-              ))}
-            </div>
-          )}
-          {selected && <div className="muller-local-manager" data-feature="custom-fonts">
-            <button type="button" disabled={importingFont} onClick={()=>customFontInputRef.current?.click()}>
-              <Icon name="upload" size={14}/> Загрузить свой шрифт
-            </button>
-            <span>{userFonts.length?"Мои шрифты: "+userFonts.length:"Шрифты хранятся только в этом браузере"}</span>
-          </div>}
-          {selected && (
-            <div className="muller-local-manager" role="group" aria-label="Локальные шрифты Muller">
-              <button type="button" onClick={()=>mullerInputRef.current?.click()}>
-                <Icon name="upload" size={14}/> Загрузить Muller ZIP
-              </button>
-              <span>{mullerStyles.length
-                ? "Muller в этом браузере: "+mullerStyles.length+" начертаний"
-                : "Регулярный и жирный Muller из купленного архива"}</span>
-            </div>
-          )}
-          {selected && (
-            <div className="page-number-editor">
-              <label htmlFor="slide-page-label">Нумерация на карточке</label>
-              <input id="slide-page-label" aria-label="Подпись номера текущей страницы"
-                maxLength={40}
-                value={selected.pageLabel ?? `${String(active+1).padStart(2,"0")} / ${String(slides.length).padStart(2,"0")}`}
-                onChange={event=>updatePageLabel(event.target.value)}
-              />
-              <button type="button" onClick={()=>updatePageLabel(undefined)}
-                disabled={selected.pageLabel === undefined}
-                title="Вернуть автоматическую нумерацию">Авто</button>
             </div>
           )}
           {(exportBusy || exportProgress) && (

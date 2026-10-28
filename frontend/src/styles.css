@@ -2093,3 +2093,36 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .text-format-row button{min-height:36px;min-width:36px}
   .projects-cloud-loading{margin:9px 8px 16px;font-size:12px}
 }
+
+/* Upload a font from the selected object's contextual toolbar, not below slides. */
+.font-import-tool {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  padding:5px 8px;min-height:30px;border:1px solid #ddc5b1;border-radius:7px;
+  background:#fffaf4;color:#6b4c3c;font-size:11px;font-weight:700;cursor:pointer;
+}
+.font-import-tool:hover:not(:disabled){background:#f0e0d2}
+.font-import-tool:disabled{opacity:.5;cursor:default}
+.footer-page-label-input{
+  box-sizing:border-box;min-width:94px;width:115px;max-width:100%;
+  min-height:30px;padding:5px 7px;
+  border:1px solid #d6baa5;border-radius:7px;
+  background:#fffdf9;color:#674a3a;font-size:12px;
+}
+.header-restore-text{
+  max-width:150px;min-height:34px;
+  border:1px solid #dcc6b5;border-radius:8px;
+  padding:6px;background:#fffaf5;color:#735444;font-size:11px;
+}
+.canvas-floating-toolbar .footer-font-toolbar{
+  max-width:min(470px,calc(100vw - 16px));
+  width:max-content;box-sizing:border-box;
+}
+@media(max-width:740px){
+  .font-import-tool{min-height:38px}
+  .header-restore-text{max-width:106px}
+  .canvas-floating-toolbar .footer-font-toolbar{
+    width:min(390px,calc(100vw - 16px));
+    max-height:35dvh;overflow-y:auto;
+  }
+  .footer-page-label-input{min-height:38px;flex:1 1 100px}
+}

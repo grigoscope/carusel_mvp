@@ -2277,7 +2277,8 @@ export default function App() {
                   <canvas key={selected.id + "-" + theme} ref={previewRef}
                     width={dimensions.width} height={dimensions.height}
                     className={"preview-canvas canvas-reveal surface-canvas" +
-                      (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "")}
+                      (selected.image && selected.imageMode !== "background" ? " picture-draggable" : "") +
+                      (backgroundSelected && selectedBackgroundSource ? " background-draggable" : "")}
                     onPointerDown={startPictureDrag} onPointerMove={dragPicture}
                     onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
                     aria-label="Предпросмотр карточки. Нажми на свободную область, чтобы выбрать фон." />
@@ -2290,7 +2291,26 @@ export default function App() {
                           {selectedBackgroundSource ? "Заменить фон" : "Добавить картинку"}
                         </button>
                         {selectedBackgroundSource && (
-                          <button type="button" onClick={clearSelectedBackground}>Убрать фон</button>
+                          <>
+                            <span className="background-help">Двигай фон пальцем или мышью</span>
+                            <label className="background-zoom-label">Масштаб
+                              <input type="range" min="1" max="3" step=".05"
+                                aria-label="Масштаб фонового изображения"
+                                value={selected.backgroundScale??1}
+                                onChange={event=>{
+                                  const scale=Number(event.currentTarget.value),id=selected.id;
+                                  setDraft(old=>({...old,slides:old.slides.map(slide=>
+                                    slide.id===id?{...slide,backgroundScale:scale}:slide)}));
+                                }}/>
+                            </label>
+                            <button type="button" onClick={()=>{
+                              const id=selected.id;
+                              setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id
+                                ? {...slide,backgroundX:.5,backgroundY:.5,backgroundScale:1}
+                                : slide)}));
+                            }}>По центру</button>
+                            <button type="button" onClick={clearSelectedBackground}>Убрать фон</button>
+                          </>
                         )}
                         <button type="button" aria-label="Снять выделение фона"
                           onClick={() => setBackgroundSelected(false)}>×</button>
@@ -2375,7 +2395,7 @@ export default function App() {
                     {selectedFloatingNote && floatingTextGeometry && (
                       <CanvasFloatingControls canvas={previewRef.current}
                         anchor={rotatedBounds(floatingTextGeometry,selectedFloatingNote.rotation??0)}
-                        kind="toolbar">
+                        kind="toolbar" editing={editingFloatingId===selectedFloatingNote.id}>
                         <div className="floating-note-controls" role="group" aria-label="Управление отдельным текстом">
                         <button type="button" onClick={()=>setEditingFloatingId(null)}>Готово</button>
                         <label htmlFor="floating-font-select">Шрифт</label>
@@ -2427,8 +2447,10 @@ export default function App() {
                   {textSelected && selectedTextRect && textSelectionStyle && (
                     <div className="text-selection" style={textSelectionStyle} aria-label="Выделенный текстовый блок">
                       <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"
-                        anchor={{x:selectedTextRect.x,y:selectedTextRect.top,
-                          width:selectedTextRect.width,height:selectedTextRect.height}}>
+                        editing={editingText===textSelected}
+                        anchor={rotatedBounds({x:selectedTextRect.x,y:selectedTextRect.top,
+                          width:selectedTextRect.width,height:selectedTextRect.height},
+                          selected.textBlocks?.[textSelected]?.rotation??0)}>
                         <div className="text-floating-toolbar">
                         <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <select aria-label="Шрифт выделенной надписи"
@@ -2493,6 +2515,13 @@ export default function App() {
                           onPointerUp={endTransform} onPointerCancel={endTransform}>
                           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-3-6M20 4v6h-6"/></svg>
                         </button>
+                        {(textSelected || selectedFloatingId) && (
+                          <button type="button" className="transform-gizmo-button transform-delete"
+                            aria-label="Удалить выбранный текстовый блок" title="Удалить текст"
+                            onClick={deleteSelectedText}>
+                            <Icon name="trash" size={18}/>
+                          </button>
+                        )}
                       </div>
                     </CanvasFloatingControls>
                   )}
@@ -2584,6 +2613,16 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+              ))}
+            </div>
+          )}
+          {selected && !!selected.hiddenTextBlocks?.length && (
+            <div className="deleted-text-recovery" role="group" aria-label="Восстановить удалённые надписи">
+              <span>Удалённые надписи:</span>
+              {selected.hiddenTextBlocks.map(key=>(
+                <button type="button" key={key} onClick={()=>restoreTextBlock(key)}>
+                  Вернуть {key==="title"?"заголовок":key==="body"?"текст":"верхнюю надпись"}
+                </button>
               ))}
             </div>
           )}

@@ -2289,7 +2289,9 @@ export default function App() {
                     aria-label="Предпросмотр карточки. Нажми на свободную область, чтобы выбрать фон." />
                   {backgroundSelected && (
                     <div className="background-selection-outline" aria-label="Выделенный фон">
-                      <div className="background-selection-tools">
+                      <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"
+                        anchor={{x:0,y:0,width:dimensions.width,height:0}}>
+                        <div className="background-selection-tools">
                         <span>Фон карточки</span>
                         <button type="button" disabled={imageBusy}
                           onClick={() => backgroundInputRef.current?.click()}>
@@ -2319,11 +2321,15 @@ export default function App() {
                         )}
                         <button type="button" aria-label="Снять выделение фона"
                           onClick={() => setBackgroundSelected(false)}>×</button>
-                      </div>
+                        </div>
+                      </CanvasFloatingControls>
                     </div>
                   )}
                   {selectedFooter && (
-                    <div className={"footer-font-toolbar footer-font-" + selectedFooter}>
+                    <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"
+                      anchor={{x:selectedFooter==="handle"?0:dimensions.width*.5,
+                        y:dimensions.height-104,width:dimensions.width*.5,height:58}}>
+                      <div className={"footer-font-toolbar footer-font-" + selectedFooter}>
                       <label htmlFor="footer-font-select">
                         {selectedFooter === "handle" ? "Шрифт подписи" : "Шрифт нумерации"}
                       </label>
@@ -2334,7 +2340,8 @@ export default function App() {
                         {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                       </select>
                       <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
-                    </div>
+                      </div>
+                    </CanvasFloatingControls>
                   )}
                   {selected.image && selected.imageMode === "background" && (
                     <div className="background-photo-actions">
@@ -2348,7 +2355,8 @@ export default function App() {
                   )}
                   {artworkSelected && picture && selectionStyle && (
                     <div className="image-selection" style={selectionStyle} aria-label="Выделенная фотография">
-                      <div className={"image-floating-toolbar" + (picture.y < 120 ? " toolbar-bottom" : "")}>
+                      <CanvasFloatingControls canvas={previewRef.current} kind="toolbar" anchor={pictureVisualBounds!}>
+                        <div className="image-floating-toolbar">
                         <button type="button" onClick={() => setPremiumOpen(true)}>
                           <Icon name="sparkles" size={24}/> Убрать фон <span className="toolbar-pro">Premium</span>
                         </button>
@@ -2357,7 +2365,8 @@ export default function App() {
                         <button type="button" onClick={() => transformImage({flipX:true})} title="Отразить горизонтально">⇄</button>
                         <button type="button" onClick={() => transformImage({flipY:true})} title="Отразить вертикально">⇅</button>
                         <button type="button" onClick={clearImage} aria-label="Удалить фотографию">Удалить</button>
-                      </div>
+                        </div>
+                      </CanvasFloatingControls>
                       {(["top-left", "top-right", "bottom-left", "bottom-right"] as const).map(corner => (
                         <button key={corner} type="button"
                           className={`image-resize-handle handle-${corner}`}

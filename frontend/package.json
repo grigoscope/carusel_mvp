@@ -28,7 +28,8 @@
     "test:backgrounds": "tsc src/backgrounds.ts src/projectStore.ts src/fontCatalog.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/backgrounds.test.mjs",
     "test:transforms": "tsc src/editorTransforms.ts src/fontCatalog.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/editorTransforms.test.mjs",
     "test:background-position": "tsc src/backgroundPosition.ts src/projectStore.ts src/fontCatalog.ts src/types.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/backgroundPosition.test.mjs",
-    "test:muller": "tsc src/mullerZip.ts src/fontCatalog.ts src/richText.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/mullerFonts.test.mjs"
+    "test:muller": "tsc src/mullerZip.ts src/fontCatalog.ts src/richText.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/mullerFonts.test.mjs",
+    "test:guides": "tsc src/editorGuides.ts src/userFonts.ts src/fontCatalog.ts --target ES2022 --module ESNext --lib ES2022,DOM --strict --skipLibCheck --outDir .tmp-tests && node --test tests/editorGuides.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

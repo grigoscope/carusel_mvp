@@ -26,6 +26,8 @@ import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
 import { FONT_OPTIONS, MULLER_WEIGHTS, installedMullerWeights, mullerHasStyle, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFonts, type FontId } from "./fontCatalog";
+import {installUserFont,listUserFonts,type UserFont} from "./userFonts";
+import {snapObjectCenter} from "./editorGuides";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -122,8 +124,13 @@ export default function App() {
   const backgroundInputRef = useRef<HTMLInputElement>(null);
   const designBackgroundInputRef = useRef<HTMLInputElement>(null);
   const mullerInputRef = useRef<HTMLInputElement>(null);
+  const customFontInputRef = useRef<HTMLInputElement>(null);
+  const [userFonts,setUserFonts] = useState<UserFont[]>([]);
+  const [importingFont,setImportingFont] = useState(false);
+  const allFontOptions = [...FONT_OPTIONS,...userFonts.map(font=>({id:font.id,label:font.name,family:font.name}))];
   const applyMullerRef = useRef<(() => void) | null>(null);
   const [mullerStyles, setMullerStyles] = useState<number[]>([]);
+  const [alignmentGuides,setAlignmentGuides]=useState({vertical:false,horizontal:false});
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -520,7 +527,9 @@ export default function App() {
   function requireProjectAccount(action:PendingProjectAction):boolean {
     if (account && cloudLoaded) return true;
     if (account) {
-      setError("Дождись загрузки проектов из облака.");
+      // Loading feedback already lives under "Мои проекты".
+      // Don't duplicate it in the global notification at the top.
+      if (projectId) setError("Дождись загрузки проектов из облака.");
       return false;
     }
     setPendingProjectAction(action);
@@ -933,6 +942,26 @@ export default function App() {
     }).catch(()=>{});
     return ()=>{active=false;};
   },[]);
+
+  useEffect(()=>{
+    let active=true;
+    void listUserFonts().then(fonts=>{if(active)setUserFonts(fonts);})
+      .catch(()=>{if(active)setNotice("Не удалось восстановить пользовательские шрифты.");});
+    return ()=>{active=false;};
+  },[]);
+
+  async function importCustomFont(files:File[]):Promise<void>{
+    if(!files.length)return;
+    setImportingFont(true);
+    try{
+      const added:UserFont[]=[];
+      for(const file of files)added.push(await installUserFont(file));
+      setUserFonts(old=>[...old,...added].sort((a,b)=>a.name.localeCompare(b.name,"ru")));
+      setNotice("Загружено шрифтов: "+added.length+". Они хранятся только в этом браузере.");
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:"Не удалось добавить свой шрифт.");
+    }finally{setImportingFont(false);}
+  }
 
   function selectTypeface(font:FontId,apply:(value:FontId)=>void):void {
     if(font!=="muller"){apply(font);return;}
@@ -1355,6 +1384,16 @@ export default function App() {
     setSelectedFloatingId(null);setEditingFloatingId(null);
   }
 
+  function snapDuringDrag(x:number,y:number,width:number,height:number,alt=false){
+    const canvas=previewRef.current;
+    const bounds=canvas?.getBoundingClientRect();
+    const threshold=bounds?.width ? 8*dimensions.width/bounds.width : 10;
+    const result=snapObjectCenter(x,y,width,height,dimensions.width,dimensions.height,threshold,alt);
+    setAlignmentGuides(previous=>previous.vertical===result.vertical&&previous.horizontal===result.horizontal
+      ? previous : {vertical:result.vertical,horizontal:result.horizontal});
+    return result;
+  }
+
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
     const bg=backgroundDragRef.current;
     if(bg && bg.pointerId===event.pointerId){
@@ -1375,8 +1414,9 @@ export default function App() {
       const bounds=illustrationBounds(selected,dimensions.width,dimensions.height,loadedArtworkRef.current);
       const x=Math.max(0,Math.min(dimensions.width-bounds.width,point.x-pictureDrag.offsetX));
       const y=Math.max(0,Math.min(dimensions.height-bounds.height,point.y-pictureDrag.offsetY));
+      const snapped=snapDuringDrag(x,y,bounds.width,bounds.height,event.altKey);
       setDraft(old => ({...old,slides:old.slides.map(slide=>slide.id===selected.id
-        ? {...slide,imageX:x/dimensions.width,imageY:y/dimensions.height} : slide)}));
+        ? {...slide,imageX:snapped.x/dimensions.width,imageY:snapped.y/dimensions.height} : slide)}));
       return;
     }
     const textDrag=textDraggingRef.current;
@@ -1387,14 +1427,18 @@ export default function App() {
     setEditingText(null);
     const point=pointerLocation(event);
     const current=selected.textBlocks?.[textDrag.key] ?? placementForRect(textLayout[textDrag.key]);
+    const rect=textLayout[textDrag.key];
+    const snapped=snapDuringDrag(point.x-textDrag.offsetX,
+      point.y-textDrag.offsetTop,rect.width,rect.height,event.altKey);
     changeTextPlacement(textDrag.key,{
       ...current,
-      x:(point.x-textDrag.offsetX)/dimensions.width,
-      y:(point.y-textDrag.offsetTop+textDrag.textHeight)/dimensions.height
+      x:snapped.x/dimensions.width,
+      y:(snapped.y+textDrag.textHeight)/dimensions.height
     },textDrag.slideId);
   }
 
   function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    setAlignmentGuides({vertical:false,horizontal:false});
     const wasDragging = draggingRef.current?.pointerId === event.pointerId ||
       textDraggingRef.current?.pointerId === event.pointerId ||
       backgroundDragRef.current?.pointerId === event.pointerId;
@@ -1540,6 +1584,7 @@ export default function App() {
     const cx=box.left+(selectedTransformRect.x+selectedTransformRect.width/2)*box.width/dimensions.width;
     const cy=box.top+(selectedTransformRect.y+selectedTransformRect.height/2)*box.height/dimensions.height;
     beginGesture();
+    setAlignmentGuides({vertical:false,horizontal:false});
     setEditingFloatingId(null);
     event.preventDefault();event.stopPropagation();
     transformRef.current={pointerId:event.pointerId,slideId:selected.id,type,key:textSelected??undefined,
@@ -1563,34 +1608,52 @@ export default function App() {
     if (gesture.type==="image") {
       const maxX=Math.max(0,1-(picture?.width??0)/dimensions.width);
       const maxY=Math.max(0,1-(picture?.height??0)/dimensions.height);
+      const x=Math.max(0,Math.min(maxX,gesture.startX+dx))*dimensions.width;
+      const y=Math.max(0,Math.min(maxY,gesture.startY+dy))*dimensions.height;
+      const aligned=gesture.mode==="move"&&picture
+        ? snapDuringDrag(x,y,picture.width,picture.height,event.altKey) : {x,y};
       setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id ? gesture.mode==="rotate"
         ? {...slide,imageRotation:rotation}
-        : {...slide,imageX:Math.max(0,Math.min(maxX,gesture.startX+dx)),
-            imageY:Math.max(0,Math.min(maxY,gesture.startY+dy))}
+        : {...slide,imageX:aligned.x/dimensions.width,
+            imageY:aligned.y/dimensions.height}
         :slide)}));
     } else if(gesture.type==="text"&&gesture.key){
       const key=gesture.key;
+      const topOffset=selectedTextRect
+        ? selectedTextRect.top-gesture.startY*dimensions.height:0;
+      const x=(gesture.startX+dx)*dimensions.width;
+      const y=(gesture.startY+dy)*dimensions.height+topOffset;
+      const aligned=gesture.mode==="move"&&selectedTextRect
+        ? snapDuringDrag(x,y,selectedTextRect.width,selectedTextRect.height,event.altKey):{x,y};
       setDraft(old=>({...old,slides:old.slides.map(slide=>{
         if(slide.id!==id)return slide;
         const base=slide.textBlocks?.[key] ?? (selectedTextRect ? placementForRect(selectedTextRect) :
           {x:gesture.startX,y:gesture.startY,width:.6,fontScale:1});
         const config=gesture.mode==="rotate"
           ? {...base,rotation}
-          : {...base,x:gesture.startX+dx,y:gesture.startY+dy};
+          : {...base,x:aligned.x/dimensions.width,
+              y:(aligned.y-topOffset)/dimensions.height};
         return {...slide,textBlocks:{...slide.textBlocks,[key]:clampTextPlacement(config)}};
       })}));
     } else if(gesture.noteId){
+      const x=gesture.startX+dx,y=gesture.startY+dy;
+      const box=floatingTextGeometry;
+      const offset=box ? box.y-gesture.startY*dimensions.height : 0;
+      const aligned=gesture.mode==="move"&&box
+        ? snapDuringDrag(x*dimensions.width,y*dimensions.height+offset,
+          box.width,box.height,event.altKey) : {x:x*dimensions.width,y:y*dimensions.height+offset};
       setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id!==id?slide:{
         ...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id!==gesture.noteId?note:
           gesture.mode==="rotate"?{...note,rotation}:{
-            ...note,x:Math.max(0,Math.min(1-note.width,gesture.startX+dx)),
-            y:Math.max(.03,Math.min(.94,gesture.startY+dy))})
+            ...note,x:Math.max(0,Math.min(1-note.width,aligned.x/dimensions.width)),
+            y:Math.max(.03,Math.min(.94,(aligned.y-offset)/dimensions.height))})
       })}));
     }
   }
 
   function endTransform(event:ReactPointerEvent<HTMLButtonElement>):void {
     if(transformRef.current?.pointerId!==event.pointerId)return;
+    setAlignmentGuides({vertical:false,horizontal:false});
     transformRef.current=null;
     endGesture();
     if(event.currentTarget.hasPointerCapture(event.pointerId))
@@ -1774,6 +1837,13 @@ export default function App() {
 
   return (
     <div className="app">
+      <input ref={customFontInputRef} type="file" accept=".woff,.woff2,.ttf,.otf" multiple
+        className="background-file-input" aria-label="Загрузить свои шрифты"
+        onChange={event=>{
+          const files=Array.from(event.currentTarget.files??[]);
+          event.currentTarget.value="";
+          if(files.length)void importCustomFont(files);
+        }} />
       <input ref={mullerInputRef} type="file" accept=".zip,.woff,.woff2,.ttf,.otf" multiple
         className="background-file-input" aria-label="Загрузить купленный ZIP Muller или файлы шрифта"
         onChange={event=>{
@@ -1847,18 +1917,17 @@ export default function App() {
           }}>Повторить проверку</button>
         </div>
       )}
-      {(error || cloudLoadError || saveFailure || notice) && (
-        <div className={"app-toast " + (error || cloudLoadError || saveFailure ? "toast-error" : "toast-success")}
-          role={error || cloudLoadError || saveFailure ? "alert" : "status"} aria-live="polite">
+      {(error || saveFailure || notice) && (
+        <div className={"app-toast " + (error || saveFailure ? "toast-error" : "toast-success")}
+          role={error || saveFailure ? "alert" : "status"} aria-live="polite">
           <span className="toast-indicator" aria-hidden="true" />
-          <span className="toast-copy">{error || cloudLoadError || saveFailure || notice}</span>
+          <span className="toast-copy">{error || saveFailure || notice}</span>
           {saveFailure && projects.length > 0 && <button type="button"
             title="Только аварийный экспорт несохранённых изменений, без фонового локального хранения"
             onClick={() => downloadProjectBackup(projects)}>Скачать копию</button>}
-          {(saveFailure || cloudLoadError) && <button type="button"
+          {saveFailure && <button type="button"
             onClick={() => {
-              if (saveFailure) void cloudQueue.flush().catch(() => undefined);
-              else void reloadCloudWorkspace();
+              void cloudQueue.flush().catch(() => undefined);
             }}>Повторить</button>}
           <button type="button" aria-label="Скрыть уведомление"
             onClick={() => {setError("");setNotice("");}}>
@@ -1949,11 +2018,6 @@ export default function App() {
               </div>
             </div>
           </div>
-          {account && !cloudLoaded && <div className="projects-empty" role="status">
-            <p>{cloudLoadError || "Загружаем проекты из облака…"}</p>
-            {cloudLoadError && <button type="button" className="btn"
-              onClick={() => void reloadCloudWorkspace()}>Повторить загрузку</button>}
-          </div>}
           {legacyProjects.length > 0 && <div className="projects-empty" role="status">
             <strong>Найдены старые проекты в этом браузере: {legacyProjects.length}</strong>
             <p>Новые проекты хранятся только в облаке. Старые копии останутся нетронутыми до успешного переноса.</p>
@@ -1985,6 +2049,12 @@ export default function App() {
                 }}/>
             </div>
           </div>
+          {account && !cloudLoaded && <div className="projects-cloud-loading" role="status" aria-live="polite">
+            <Icon name="download" size={18}/>
+            <span>{cloudLoadError || "Загружаем проекты из облака…"}</span>
+            {cloudLoadError && <button type="button" className="btn"
+              onClick={()=>void reloadCloudWorkspace()}>Повторить</button>}
+          </div>}
           {projects.length ? (<>
             <div className="projects-search">
               <button type="button" className="projects-search-trigger"
@@ -2058,7 +2128,7 @@ export default function App() {
                 <Icon name="plus" size={35}/><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
               </button>
             </div>
-          </>) : (
+          </>) : account && !cloudLoaded ? null : (
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>
               <h3>Здесь будет твоя коллекция.</h3>
@@ -2237,6 +2307,17 @@ export default function App() {
                   alt="Выбранный фон карусели"/>
               )}
             </div>
+            <div className="design-custom-fonts" data-feature="custom-fonts" aria-label="Пользовательские шрифты">
+              <strong>Мои шрифты</strong>
+              <p>Добавь свои OTF, TTF, WOFF или WOFF2. Их можно выбирать для любой надписи в редакторе.</p>
+              <button type="button" className="btn" disabled={importingFont}
+                onClick={()=>customFontInputRef.current?.click()}>
+                <Icon name="upload" size={16}/> {importingFont?"Загружаем…":"Добавить свои шрифты"}
+              </button>
+              <span>{userFonts.length
+                ? "Доступны в этом браузере: "+userFonts.map(font=>font.name).join(", ")
+                : "Шрифты сохраняются только на этом устройстве. В будущем опция войдёт в Premium."}</span>
+            </div>
             <label htmlFor="handle">Подпись / аккаунт</label>
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
 
@@ -2297,6 +2378,12 @@ export default function App() {
                     onPointerDown={startPictureDrag} onPointerMove={dragPicture}
                     onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
                     aria-label="Предпросмотр карточки. Нажми на свободную область, чтобы выбрать фон." />
+                  {(alignmentGuides.vertical||alignmentGuides.horizontal) && (
+                    <div className="editor-alignment-guides" aria-hidden="true">
+                      {alignmentGuides.vertical && <span className="guide-center-vertical"/>}
+                      {alignmentGuides.horizontal && <span className="guide-center-horizontal"/>}
+                    </div>
+                  )}
                   {backgroundSelected && (
                     <div className="background-selection-outline" aria-label="Выделенный фон">
                       <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"
@@ -2347,7 +2434,7 @@ export default function App() {
                         value={(selectedFooter === "handle" ? selected.handleFont : selected.pageFont) ?? "arial"}
                         onChange={event => selectTypeface(event.target.value as FontId,
                           value => changeFooterTypeface(selectedFooter,value))}>
-                        {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                       </select>
                       <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
                       </div>
@@ -2427,7 +2514,7 @@ export default function App() {
                           value={selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id)?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
                             value => updateFloatingText(selectedFloatingNote.id,{font:value}))}>
-                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                          {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         {selectedFloatingNote.font==="muller" && (
                           <select aria-label="Начертание Muller" value={selectedFloatingNote.fontWeight??400}
@@ -2483,13 +2570,14 @@ export default function App() {
                         anchor={rotatedBounds({x:selectedTextRect.x,y:selectedTextRect.top,
                           width:selectedTextRect.width,height:selectedTextRect.height},
                           selected.textBlocks?.[textSelected]?.rotation??0)}>
-                        <div className="text-floating-toolbar">
-                        <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <div className="text-floating-toolbar" role="group" aria-label="Форматирование текста">
+                        <div className="text-font-row">
+                          <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <select aria-label="Шрифт выделенной надписи"
                           value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
                             value => changeTextTypeface(textSelected,value))}>
-                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                          {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         {selected.textBlocks?.[textSelected]?.font==="muller" && (
                           <select aria-label="Начертание Muller для надписи"
@@ -2499,9 +2587,8 @@ export default function App() {
                               disabled={!mullerStyles.includes(weight.value)}>{weight.label}</option>)}
                           </select>
                         )}
-                        <button type="button" title="Редактировать на слайде"
-                          onMouseDown={e=>e.preventDefault()}
-                          onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>
+                        </div>
+                        <div className="text-format-row" role="group" aria-label="Форматирование выделенного текста">
                         <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
                           onClick={()=>{
                             const isMuller=selected.textBlocks?.[textSelected]?.font==="muller";
@@ -2524,6 +2611,7 @@ export default function App() {
                         <button type="button" aria-label="Уменьшить текстовый блок" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
+                        </div>
                         </div>
                       </CanvasFloatingControls>
                       {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
@@ -2562,7 +2650,7 @@ export default function App() {
                           onPointerDown={event=>startTransform(event,"rotate")}
                           onPointerMove={moveTransform}
                           onPointerUp={endTransform} onPointerCancel={endTransform}>
-                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-3-6M20 4v6h-6"/></svg>
+                          <Icon name="rotate-ccw" size={20}/>
                         </button>
                         {(textSelected || selectedFloatingId) && (
                           <button type="button" className="transform-gizmo-button transform-delete"
@@ -2675,6 +2763,12 @@ export default function App() {
               ))}
             </div>
           )}
+          {selected && <div className="muller-local-manager" data-feature="custom-fonts">
+            <button type="button" disabled={importingFont} onClick={()=>customFontInputRef.current?.click()}>
+              <Icon name="upload" size={14}/> Загрузить свой шрифт
+            </button>
+            <span>{userFonts.length?"Мои шрифты: "+userFonts.length:"Шрифты хранятся только в этом браузере"}</span>
+          </div>}
           {selected && (
             <div className="muller-local-manager" role="group" aria-label="Локальные шрифты Muller">
               <button type="button" onClick={()=>mullerInputRef.current?.click()}>

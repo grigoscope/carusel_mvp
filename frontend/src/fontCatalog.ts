@@ -1,3 +1,4 @@
+import {isUserFontId,userFontFamily,ensureUserFont} from "./userFonts.js";
 /** Curated Cyrillic-capable Google Fonts. Stored IDs, never arbitrary CSS. */
 export const FONT_OPTIONS = [
   {id:"arial", label:"Arial (стандарт)", family:"Arial, sans-serif"},
@@ -11,14 +12,14 @@ export const FONT_OPTIONS = [
   {id:"muller", label:"Muller (свой файл)", family:"'SwipeLab Muller', Arial, sans-serif"}
 ] as const;
 
-export type FontId = typeof FONT_OPTIONS[number]["id"];
+export type FontId = typeof FONT_OPTIONS[number]["id"] | `userfont-${string}`;
 
 export function isFontId(value: unknown): value is FontId {
-  return typeof value === "string" && FONT_OPTIONS.some(item => item.id === value);
+  return typeof value === "string" && (FONT_OPTIONS.some(item => item.id === value) || isUserFontId(value));
 }
 
 export function fontFamilyFor(id?: FontId): string {
-  return FONT_OPTIONS.find(item => item.id === id)?.family ?? FONT_OPTIONS[0].family;
+  return id && isUserFontId(id) ? userFontFamily(id) : FONT_OPTIONS.find(item => item.id === id)?.family ?? FONT_OPTIONS[0].family;
 }
 
 import { isMullerZip, unpackMullerZip, type LocalFontFile } from "./mullerZip.js";
@@ -169,6 +170,10 @@ export async function ensureFontsLoaded(ids: (FontId | undefined)[]): Promise<vo
   const unique = [...new Set(ids.filter((id): id is FontId => !!id && id !== "arial"))];
   if (!unique.length || typeof document === "undefined" || !document.fonts) return;
   for (const id of unique) {
+    if(isUserFontId(id)) {
+      if(!await ensureUserFont(id)) throw new Error("Свой шрифт недоступен в этом браузере. Загрузи файл шрифта ещё раз.");
+      continue;
+    }
     if(id==="muller") {
       if(!await restoreMullerFont()) throw new Error("Для Muller загрузи лицензированный файл этого шрифта.");
       continue;

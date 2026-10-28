@@ -2018,15 +2018,6 @@ export default function App() {
               </div>
             </div>
           </div>
-          {legacyProjects.length > 0 && <div className="projects-empty" role="status">
-            <strong>Найдены старые проекты в этом браузере: {legacyProjects.length}</strong>
-            <p>Новые проекты хранятся только в облаке. Старые копии останутся нетронутыми до успешного переноса.</p>
-            <button type="button" className="btn" disabled={!account || !cloudLoaded}
-              onClick={() => void backupToAccount().then(setNotice).catch(cause =>
-                setError(cause instanceof Error ? cause.message : "Перенос не удался."))}>
-              Перенести старые проекты в облако
-            </button>
-          </div>}
           <div className="projects-section-title">
             <h2>Мои проекты</h2>
             <div className="projects-backup-actions" aria-label="Резервные копии проектов">

@@ -10,6 +10,7 @@ import { Icon } from "./Icon";
 import { CanvasFloatingControls } from "./CanvasFloatingControls";
 import { angleFromCenter, hitRotatedRect, normalizeAngle, rotatedBounds, rotationDelta, floatingTextRect, type Rectangle } from "./editorTransforms";
 import { measureRichLines } from "./richText";
+import { panCover } from "./backgroundPosition";
 import { SwipeMark, SwipeWordmark } from "./SwipeBrand";
 import { AccountDialog } from "./AccountDialog";
 import { ProjectSearchDialog } from "./ProjectSearchDialog";
@@ -127,6 +128,10 @@ export default function App() {
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
   const [editingFloatingId, setEditingFloatingId] = useState<string | null>(null);
   const pasteLocationRef = useRef<{x:number;y:number}|null>(null);
+  const backgroundDragRef = useRef<{
+    pointerId:number;slideId:string;startX:number;startY:number;focusX:number;focusY:number;
+    zoom:number;sourceWidth:number;sourceHeight:number
+  } | null>(null);
   const transformRef = useRef<{
     pointerId:number;slideId:string;type:"image"|"text"|"floating";
     key?:TextBlockKey;noteId?:string;mode:"move"|"rotate";
@@ -968,6 +973,28 @@ export default function App() {
       ? {...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id===id?{...note,...change}:note)}
       :slide)}));
   }
+  function deleteSelectedText(): void {
+    if(!selected)return;
+    if(selectedFloatingId){removeFloatingText(selectedFloatingId);return;}
+    if(!textSelected)return;
+    const field=textSelected,id=selected.id;
+    // Built-in fields are hidden instead of destroying authored content.
+    // Undo and the Restore buttons recover the exact original wording.
+    setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id
+      ? {...slide,hiddenTextBlocks:[...new Set([...(slide.hiddenTextBlocks??[]),field])]}
+      : slide)}));
+    setTextSelected(null);setEditingText(null);selectedTextRange.current=null;
+    setNotice("Надпись удалена с карточки. Её можно восстановить.");
+  }
+
+  function restoreTextBlock(field:TextBlockKey):void {
+    if(!selected)return;
+    const id=selected.id;
+    setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id
+      ? {...slide,hiddenTextBlocks:(slide.hiddenTextBlocks??[]).filter(key=>key!==field)}
+      :slide)}));
+  }
+
   function removeFloatingText(id: string): void {
     if(!selected)return;
     const slideId=selected.id;
@@ -1261,6 +1288,7 @@ export default function App() {
       }
     }
     const field = (["title","body","eyebrow"] as const).find(key => {
+      if(selected.hiddenTextBlocks?.includes(key))return false;
       const rect=textLayout?.[key];
       return rect && hitRotatedRect(point.x,point.y,
         {x:rect.x,y:rect.top,width:rect.width,height:rect.height},
@@ -1295,12 +1323,37 @@ export default function App() {
       return;
     }
     setSelectedFooter(null);
+    if(backgroundSelected && selectedBackgroundSource && loadedBackgroundRef.current) {
+      const image=loadedBackgroundRef.current.image;
+      beginGesture();
+      backgroundDragRef.current={
+        pointerId:event.pointerId,slideId:selected.id,startX:event.clientX,startY:event.clientY,
+        focusX:selected.backgroundX??.5,focusY:selected.backgroundY??.5,
+        zoom:selected.backgroundScale??1,
+        sourceWidth:image.naturalWidth,sourceHeight:image.naturalHeight
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    }
     setBackgroundSelected(true);
     setTextSelected(null);setEditingText(null);setArtworkSelected(false);
     setSelectedFloatingId(null);setEditingFloatingId(null);
   }
 
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    const bg=backgroundDragRef.current;
+    if(bg && bg.pointerId===event.pointerId){
+      const box=event.currentTarget.getBoundingClientRect();
+      if(!box.width||!box.height)return;
+      const shift=panCover(bg.sourceWidth,bg.sourceHeight,dimensions.width,dimensions.height,
+        bg.zoom,bg.focusX,bg.focusY,
+        (event.clientX-bg.startX)*dimensions.width/box.width,
+        (event.clientY-bg.startY)*dimensions.height/box.height);
+      setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===bg.slideId
+        ? {...slide,backgroundX:shift.x,backgroundY:shift.y} : slide)}));
+      event.preventDefault();
+      return;
+    }
     const pictureDrag = draggingRef.current;
     if (pictureDrag && pictureDrag.pointerId === event.pointerId && selected && loadedArtworkRef.current) {
       const point=pointerLocation(event);
@@ -1328,7 +1381,9 @@ export default function App() {
 
   function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
     const wasDragging = draggingRef.current?.pointerId === event.pointerId ||
-      textDraggingRef.current?.pointerId === event.pointerId;
+      textDraggingRef.current?.pointerId === event.pointerId ||
+      backgroundDragRef.current?.pointerId === event.pointerId;
+    if(backgroundDragRef.current?.pointerId===event.pointerId)backgroundDragRef.current=null;
     if (draggingRef.current?.pointerId === event.pointerId) draggingRef.current=null;
     const clickText=textDraggingRef.current?.pointerId === event.pointerId &&
       !textDraggingRef.current.moved ? textDraggingRef.current.key : null;

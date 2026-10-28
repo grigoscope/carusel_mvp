@@ -200,7 +200,7 @@ export function drawSlide(
     ctx.save();
     if (note.rotation) {
       const blockWidth=Math.min(note.width * width,width-note.x*width);
-      const lineCount=measureRichLines(ctx,note.text,blockWidth,fontSize,400,
+      const lineCount=measureRichLines(ctx,note.text,blockWidth,fontSize,note.fontWeight??400,
         fontFamilyFor(note.font)).length;
       const rect=floatingTextRect(note,width,height,lineCount);
       const cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
@@ -208,7 +208,7 @@ export function drawSlide(
     }
     drawRichText(ctx, note.text, note.x * width, note.y * height,
       Math.min(note.width * width, width - note.x * width),
-      fontSize, lineHeight, 100, 400, fontFamilyFor(note.font));
+      fontSize, lineHeight, 100, note.fontWeight??400, fontFamilyFor(note.font));
     ctx.restore();
   }
   if (bounds && illustration) {

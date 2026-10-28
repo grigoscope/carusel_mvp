@@ -26,6 +26,8 @@ import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
 import { FONT_OPTIONS, MULLER_WEIGHTS, installedMullerWeights, mullerHasStyle, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFonts, type FontId } from "./fontCatalog";
+import {installUserFont,listUserFonts,type UserFont} from "./userFonts";
+import {snapObjectCenter} from "./editorGuides";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -122,8 +124,13 @@ export default function App() {
   const backgroundInputRef = useRef<HTMLInputElement>(null);
   const designBackgroundInputRef = useRef<HTMLInputElement>(null);
   const mullerInputRef = useRef<HTMLInputElement>(null);
+  const customFontInputRef = useRef<HTMLInputElement>(null);
+  const [userFonts,setUserFonts] = useState<UserFont[]>([]);
+  const [importingFont,setImportingFont] = useState(false);
+  const allFontOptions = [...FONT_OPTIONS,...userFonts.map(font=>({id:font.id,label:font.name,family:font.name}))];
   const applyMullerRef = useRef<(() => void) | null>(null);
   const [mullerStyles, setMullerStyles] = useState<number[]>([]);
+  const [alignmentGuides,setAlignmentGuides]=useState({vertical:false,horizontal:false});
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -933,6 +940,26 @@ export default function App() {
     }).catch(()=>{});
     return ()=>{active=false;};
   },[]);
+
+  useEffect(()=>{
+    let active=true;
+    void listUserFonts().then(fonts=>{if(active)setUserFonts(fonts);})
+      .catch(()=>{if(active)setNotice("Не удалось восстановить пользовательские шрифты.");});
+    return ()=>{active=false;};
+  },[]);
+
+  async function importCustomFont(files:File[]):Promise<void>{
+    if(!files.length)return;
+    setImportingFont(true);
+    try{
+      const added:UserFont[]=[];
+      for(const file of files)added.push(await installUserFont(file));
+      setUserFonts(old=>[...old,...added].sort((a,b)=>a.name.localeCompare(b.name,"ru")));
+      setNotice("Загружено шрифтов: "+added.length+". Они хранятся только в этом браузере.");
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:"Не удалось добавить свой шрифт.");
+    }finally{setImportingFont(false);}
+  }
 
   function selectTypeface(font:FontId,apply:(value:FontId)=>void):void {
     if(font!=="muller"){apply(font);return;}
@@ -1774,6 +1801,13 @@ export default function App() {
 
   return (
     <div className="app">
+      <input ref={customFontInputRef} type="file" accept=".woff,.woff2,.ttf,.otf" multiple
+        className="background-file-input" aria-label="Загрузить свои шрифты"
+        onChange={event=>{
+          const files=Array.from(event.currentTarget.files??[]);
+          event.currentTarget.value="";
+          if(files.length)void importCustomFont(files);
+        }} />
       <input ref={mullerInputRef} type="file" accept=".zip,.woff,.woff2,.ttf,.otf" multiple
         className="background-file-input" aria-label="Загрузить купленный ZIP Muller или файлы шрифта"
         onChange={event=>{
@@ -1847,18 +1881,17 @@ export default function App() {
           }}>Повторить проверку</button>
         </div>
       )}
-      {(error || cloudLoadError || saveFailure || notice) && (
-        <div className={"app-toast " + (error || cloudLoadError || saveFailure ? "toast-error" : "toast-success")}
-          role={error || cloudLoadError || saveFailure ? "alert" : "status"} aria-live="polite">
+      {(error || saveFailure || notice) && (
+        <div className={"app-toast " + (error || saveFailure ? "toast-error" : "toast-success")}
+          role={error || saveFailure ? "alert" : "status"} aria-live="polite">
           <span className="toast-indicator" aria-hidden="true" />
-          <span className="toast-copy">{error || cloudLoadError || saveFailure || notice}</span>
+          <span className="toast-copy">{error || saveFailure || notice}</span>
           {saveFailure && projects.length > 0 && <button type="button"
             title="Только аварийный экспорт несохранённых изменений, без фонового локального хранения"
             onClick={() => downloadProjectBackup(projects)}>Скачать копию</button>}
-          {(saveFailure || cloudLoadError) && <button type="button"
+          {saveFailure && <button type="button"
             onClick={() => {
-              if (saveFailure) void cloudQueue.flush().catch(() => undefined);
-              else void reloadCloudWorkspace();
+              void cloudQueue.flush().catch(() => undefined);
             }}>Повторить</button>}
           <button type="button" aria-label="Скрыть уведомление"
             onClick={() => {setError("");setNotice("");}}>
@@ -1949,11 +1982,6 @@ export default function App() {
               </div>
             </div>
           </div>
-          {account && !cloudLoaded && <div className="projects-empty" role="status">
-            <p>{cloudLoadError || "Загружаем проекты из облака…"}</p>
-            {cloudLoadError && <button type="button" className="btn"
-              onClick={() => void reloadCloudWorkspace()}>Повторить загрузку</button>}
-          </div>}
           {legacyProjects.length > 0 && <div className="projects-empty" role="status">
             <strong>Найдены старые проекты в этом браузере: {legacyProjects.length}</strong>
             <p>Новые проекты хранятся только в облаке. Старые копии останутся нетронутыми до успешного переноса.</p>
@@ -1985,6 +2013,12 @@ export default function App() {
                 }}/>
             </div>
           </div>
+          {account && !cloudLoaded && <div className="projects-cloud-loading" role="status" aria-live="polite">
+            <Icon name="download" size={18}/>
+            <span>{cloudLoadError || "Загружаем проекты из облака…"}</span>
+            {cloudLoadError && <button type="button" className="btn"
+              onClick={()=>void reloadCloudWorkspace()}>Повторить</button>}
+          </div>}
           {projects.length ? (<>
             <div className="projects-search">
               <button type="button" className="projects-search-trigger"
@@ -2058,7 +2092,7 @@ export default function App() {
                 <Icon name="plus" size={35}/><strong>Ещё одна идея</strong><small>Создать новую карусель</small>
               </button>
             </div>
-          </>) : (
+          </>) : account && !cloudLoaded ? null : (
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>
               <h3>Здесь будет твоя коллекция.</h3>
@@ -2237,6 +2271,17 @@ export default function App() {
                   alt="Выбранный фон карусели"/>
               )}
             </div>
+            <div className="design-custom-fonts" data-feature="custom-fonts" aria-label="Пользовательские шрифты">
+              <strong>Мои шрифты</strong>
+              <p>Добавь свои OTF, TTF, WOFF или WOFF2. Их можно выбирать для любой надписи в редакторе.</p>
+              <button type="button" className="btn" disabled={importingFont}
+                onClick={()=>customFontInputRef.current?.click()}>
+                <Icon name="upload" size={16}/> {importingFont?"Загружаем…":"Добавить свои шрифты"}
+              </button>
+              <span>{userFonts.length
+                ? "Доступны в этом браузере: "+userFonts.map(font=>font.name).join(", ")
+                : "Шрифты сохраняются только на этом устройстве. В будущем опция войдёт в Premium."}</span>
+            </div>
             <label htmlFor="handle">Подпись / аккаунт</label>
             <input id="handle" maxLength={50} value={handle} onChange={e => patch("handle", e.target.value)} />
 
@@ -2347,7 +2392,7 @@ export default function App() {
                         value={(selectedFooter === "handle" ? selected.handleFont : selected.pageFont) ?? "arial"}
                         onChange={event => selectTypeface(event.target.value as FontId,
                           value => changeFooterTypeface(selectedFooter,value))}>
-                        {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                       </select>
                       <button type="button" aria-label="Закрыть выбор шрифта" onClick={() => setSelectedFooter(null)}>×</button>
                       </div>
@@ -2427,7 +2472,7 @@ export default function App() {
                           value={selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id)?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
                             value => updateFloatingText(selectedFloatingNote.id,{font:value}))}>
-                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                          {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         {selectedFloatingNote.font==="muller" && (
                           <select aria-label="Начертание Muller" value={selectedFloatingNote.fontWeight??400}
@@ -2489,7 +2534,7 @@ export default function App() {
                           value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
                             value => changeTextTypeface(textSelected,value))}>
-                          {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                          {allFontOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
                         {selected.textBlocks?.[textSelected]?.font==="muller" && (
                           <select aria-label="Начертание Muller для надписи"
@@ -2675,6 +2720,12 @@ export default function App() {
               ))}
             </div>
           )}
+          {selected && <div className="muller-local-manager" data-feature="custom-fonts">
+            <button type="button" disabled={importingFont} onClick={()=>customFontInputRef.current?.click()}>
+              <Icon name="upload" size={14}/> Загрузить свой шрифт
+            </button>
+            <span>{userFonts.length?"Мои шрифты: "+userFonts.length:"Шрифты хранятся только в этом браузере"}</span>
+          </div>}
           {selected && (
             <div className="muller-local-manager" role="group" aria-label="Локальные шрифты Muller">
               <button type="button" onClick={()=>mullerInputRef.current?.click()}>

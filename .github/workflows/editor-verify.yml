@@ -36,6 +36,7 @@ jobs:
       - run: npm run test:backgrounds
       - run: npm run test:transforms
       - run: npm run test:background-position
+      - run: npm run test:muller
       # Full staging regression including cloud save, account API and export.
       # Runs in this self-hosted runner's checkout on the secondary disk.
       - run: bash ../scripts/local-ci.sh

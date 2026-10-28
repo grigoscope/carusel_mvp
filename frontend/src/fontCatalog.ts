@@ -21,14 +21,22 @@ export function fontFamilyFor(id?: FontId): string {
   return FONT_OPTIONS.find(item => item.id === id)?.family ?? FONT_OPTIONS[0].family;
 }
 
-/** Muller is one family, with separately licensed local weights. */
+import { isMullerZip, unpackMullerZip, type LocalFontFile } from "./mullerZip.js";
+
+/** Locally imported Muller styles, never publicly served or synced to Neon. */
 export const MULLER_WEIGHTS = [
+  {value:100,label:"Hairline"},{value:200,label:"Thin / UltraLight"},
   {value:300,label:"Light"},{value:400,label:"Regular"},
   {value:500,label:"Medium"},{value:600,label:"SemiBold"},
-  {value:700,label:"Bold"},{value:800,label:"ExtraBold"},{value:900,label:"Black"}
+  {value:700,label:"Bold"},{value:800,label:"ExtraBold"},
+  {value:900,label:"Black / Heavy"}
 ] as const;
 const MULLER_DB="swipelab-local-fonts";
 const MULLER_STORE="fonts";
+const FONT_FAMILY="SwipeLab Muller";
+const imported=new Set<string>();
+let restored=false;
+
 function openMullerDb():Promise<IDBDatabase>{
   return new Promise((resolve,reject)=>{
     const request=indexedDB.open(MULLER_DB,1);
@@ -40,6 +48,7 @@ function openMullerDb():Promise<IDBDatabase>{
     request.onerror=()=>reject(request.error);
   });
 }
+
 export function mullerWeightFromFilename(name:string):number {
   const label=name.toLowerCase().replace(/[^a-z]/g,"");
   if(/extrabold/.test(label))return 800;
@@ -47,78 +56,111 @@ export function mullerWeightFromFilename(name:string):number {
   if(/ultrablack|black|heavy|fat/.test(label))return 900;
   if(/bold/.test(label))return 700;
   if(/medium/.test(label))return 500;
-  if(/light|thin|hairline/.test(label))return 300;
+  if(/hairline/.test(label))return 100;
+  if(/ultralight|thin/.test(label))return 200;
+  if(/light/.test(label))return 300;
   return 400;
 }
-let mullerLoaded=false;
-async function registerMuller(bytes:ArrayBuffer,weight:number):Promise<void>{
-  const face=new FontFace("SwipeLab Muller",bytes,{weight:String(weight),style:"normal"});
+export function mullerStyleFromFilename(name:string):"italic"|"normal" {
+  return /italic/i.test(name)?"italic":"normal";
+}
+function fontKey(weight:number,style:"normal"|"italic"):string {
+  return `muller-${weight}-${style}`;
+}
+export function installedMullerWeights():number[] {
+  return [...new Set([...imported].filter(key=>key.endsWith("-normal"))
+    .map(key=>Number(key.split("-")[1])))].sort((a,b)=>a-b);
+}
+export function mullerHasStyle(weight:number,style:"normal"|"italic"="normal"):boolean {
+  return imported.has(fontKey(weight,style));
+}
+async function registerMuller(bytes:ArrayBuffer,weight:number,style:"normal"|"italic"):Promise<void>{
+  const face=new FontFace(FONT_FAMILY,bytes,{weight:String(weight),style});
   await face.load();
   (document.fonts as FontFaceSet & {add(face:FontFace):void}).add(face);
+  imported.add(fontKey(weight,style));
 }
+
 export async function restoreMullerFont():Promise<boolean>{
-  if(mullerLoaded)return true;
+  if(restored)return imported.size>0;
   if(typeof indexedDB==="undefined"||typeof document==="undefined")return false;
   const db=await openMullerDb();
   try {
-    const stored=await new Promise<Array<{key:string;bytes:ArrayBuffer}>>((resolve,reject)=>{
+    const saved=await new Promise<Array<{key:string;bytes:ArrayBuffer}>>((resolve,reject)=>{
       const store=db.transaction(MULLER_STORE,"readonly").objectStore(MULLER_STORE);
-      const keys=store.getAllKeys();
-      keys.onerror=()=>reject(keys.error);
-      keys.onsuccess=()=>{
-        const names=keys.result.map(String).filter(key=>key==="muller"||key.startsWith("muller-"));
-        if(!names.length){resolve([]);return;}
-        const rows:Array<{key:string;bytes:ArrayBuffer}>=[];
-        let pending=names.length;
-        for(const key of names){
-          const req=store.get(key);
-          req.onerror=()=>reject(req.error);
-          req.onsuccess=()=>{
-            if(req.result instanceof ArrayBuffer)rows.push({key,bytes:req.result});
-            if(--pending===0)resolve(rows);
-          };
-        }
+      const keys=store.getAllKeys(),values=store.getAll();
+      let keyList:IDBValidKey[]|null=null,valueList:unknown[]|null=null;
+      const finish=()=>{
+        if(!keyList||!valueList)return;
+        resolve(keyList.map((key,i)=>({key:String(key),bytes:valueList![i] as ArrayBuffer}))
+          .filter(v=>(v.key==="muller"||v.key.startsWith("muller-"))&&v.bytes instanceof ArrayBuffer));
       };
+      keys.onsuccess=()=>{keyList=keys.result;finish();};
+      values.onsuccess=()=>{valueList=values.result;finish();};
+      keys.onerror=()=>reject(keys.error);
+      values.onerror=()=>reject(values.error);
     });
-    if(!stored.length)return false;
-    for(const item of stored){
-      const n=Number(item.key.split("-")[1]);
-      await registerMuller(item.bytes,Number.isFinite(n)&&n>=100&&n<=900?n:400);
+    for(const item of saved) {
+      const pieces=item.key.split("-");
+      const weight=Number(pieces[1]);
+      const normalized=Number.isFinite(weight)&&weight>=100&&weight<=900?weight:400;
+      const style=pieces[2]==="italic"?"italic":"normal";
+      // IndexedDB survives refresh; register the actual bold/italic faces again.
+      await registerMuller(item.bytes,normalized,style);
     }
-    mullerLoaded=true;
-    return true;
-  }finally{db.close();}
+    restored=true;
+    return imported.size>0;
+  } finally {db.close();}
 }
 
-/** Local-only storage; never upload font binaries to the app server. */
+function supportedFont(file:LocalFontFile):boolean{
+  return /muller/i.test(file.name)
+    && /\.(woff2?|ttf|otf)$/i.test(file.name)
+    && !/trial|demo|narrow/i.test(file.name)
+    && file.bytes.byteLength>=100&&file.bytes.byteLength<=2_000_000;
+}
+
+/** Import licensed ZIP or selected .otf/.woff files only on this device. */
 export async function installMullerFonts(files:File[]):Promise<number>{
-  if(typeof indexedDB==="undefined")throw new Error("Этот браузер не поддерживает хранение шрифтов.");
-  if(!files.length)throw new Error("Выбери файлы шрифта Muller.");
-  const imports:Array<{bytes:ArrayBuffer;weight:number}>=[];
+  if(typeof indexedDB==="undefined")throw new Error("Этот браузер не поддерживает локальное хранение шрифтов.");
+  if(!files.length)throw new Error("Выбери купленный ZIP Muller или файлы шрифта.");
+  const candidates:LocalFontFile[]=[];
   for(const file of files){
-    if(!/\\.(woff2?|ttf|otf)$/i.test(file.name)||file.size<100||file.size>2_000_000
-      ||!/muller/i.test(file.name)||/trial|demo|narrow/i.test(file.name)){
-      throw new Error("Нужны лицензированные файлы Muller (не Trial, Demo и не Narrow), до 2 МБ каждый.");
+    if(isMullerZip(file.name)){
+      candidates.push(...await unpackMullerZip(file));
+    }else{
+      if(file.size>2_000_000)throw new Error("Файл Muller больше 2 МБ.");
+      candidates.push({name:file.name,bytes:await file.arrayBuffer()});
     }
-    const weight=mullerWeightFromFilename(file.name);
-    imports.push({bytes:await file.arrayBuffer(),weight});
   }
-  for(const item of imports)await registerMuller(item.bytes,item.weight);
+  if(candidates.some(file=>!supportedFont(file)))
+    throw new Error("Нужны лицензионные Muller OTF/TTF/WOFF (без Trial, Demo, Narrow).");
+  const unique=new Map<string,{weight:number;style:"normal"|"italic";bytes:ArrayBuffer}>();
+  for(const file of candidates){
+    const weight=mullerWeightFromFilename(file.name);
+    const style=mullerStyleFromFilename(file.name);
+    const key=fontKey(weight,style);
+    if(!unique.has(key))unique.set(key,{weight,style,bytes:file.bytes});
+  }
+  if(!unique.size)throw new Error("В архиве нет подходящих начертаний Muller.");
+  // Validate every font in the browser before persisting anything.
+  for(const [key,item] of unique){
+    if(!imported.has(key))await registerMuller(item.bytes,item.weight,item.style);
+  }
   const db=await openMullerDb();
   try {
     await new Promise<void>((resolve,reject)=>{
-      const tx=db.transaction(MULLER_STORE,"readwrite");
-      const store=tx.objectStore(MULLER_STORE);
-      for(const item of imports)store.put(item.bytes,"muller-"+item.weight);
+      const tx=db.transaction(MULLER_STORE,"readwrite"),store=tx.objectStore(MULLER_STORE);
+      for(const [key,item] of unique)store.put(item.bytes,key);
       tx.oncomplete=()=>resolve();
-      tx.onerror=()=>reject(tx.error);
       tx.onabort=()=>reject(tx.error);
+      tx.onerror=()=>reject(tx.error);
     });
-  }finally{db.close();}
-  mullerLoaded=true;
-  return imports.length;
+  } finally {db.close();}
+  restored=true;
+  return unique.size;
 }
-export async function installMullerFont(file:File):Promise<void> {
+export async function installMullerFont(file:File):Promise<void>{
   await installMullerFonts([file]);
 }
 

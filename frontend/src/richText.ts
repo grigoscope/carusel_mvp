@@ -65,8 +65,13 @@ export function parseInlineMarkdown(value: string): RichSpan[] {
 }
 
 export function fontForSpan(size: number, weight: number, span: RichSpan, family = "Arial, sans-serif"): string {
-  const bold = span.bold || weight >= 650;
-  return `${span.italic ? "italic " : ""}${bold ? 800 : weight} ${Math.round(size * (span.scale || 1))}px ${span.code ? "monospace" : family}`;
+  const isMuller = !span.code && family.includes("SwipeLab Muller");
+  // Use the actual licensed Muller Bold (700) instead of synthesizing 800.
+  // Preserve ExtraBold (800) / Black (900) when already chosen for the block.
+  const resolvedWeight = span.bold
+    ? (isMuller ? Math.max(700, weight) : 800)
+    : (isMuller ? weight : (weight >= 650 ? 800 : weight));
+  return `${span.italic ? "italic " : ""}${resolvedWeight} ${Math.round(size * (span.scale || 1))}px ${span.code ? "monospace" : family}`;
 }
 
 export interface RichLine { spans: RichSpan[]; width: number; }

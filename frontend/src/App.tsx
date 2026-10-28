@@ -25,7 +25,7 @@ import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer"
 import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
-import { FONT_OPTIONS, MULLER_WEIGHTS, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFonts, type FontId } from "./fontCatalog";
+import { FONT_OPTIONS, MULLER_WEIGHTS, installedMullerWeights, mullerHasStyle, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFonts, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -123,6 +123,7 @@ export default function App() {
   const designBackgroundInputRef = useRef<HTMLInputElement>(null);
   const mullerInputRef = useRef<HTMLInputElement>(null);
   const applyMullerRef = useRef<(() => void) | null>(null);
+  const [mullerStyles, setMullerStyles] = useState<number[]>([]);
   const [textSelected, setTextSelected] = useState<TextBlockKey | null>(null);
   const [editingText, setEditingText] = useState<TextBlockKey | null>(null);
   const [selectedFloatingId, setSelectedFloatingId] = useState<string | null>(null);
@@ -925,22 +926,31 @@ export default function App() {
     }), "slide:" + selected?.id + ":" + field);
   }
 
+  useEffect(()=>{
+    let active=true;
+    void restoreMullerFont().then(()=>{
+      if(active)setMullerStyles(installedMullerWeights());
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[]);
+
   function selectTypeface(font:FontId,apply:(value:FontId)=>void):void {
     if(font!=="muller"){apply(font);return;}
-    void restoreMullerFont().then(installed=>{
-      if(installed) {apply(font);return;}
-      applyMullerRef.current=()=>apply("muller");
-      setNotice("Выбери свой лицензированный файл Muller. Он останется только в этом браузере.");
-      mullerInputRef.current?.click();
-    }).catch(()=>setError("Не удалось загрузить Muller из локального хранилища."));
+    if(installedMullerWeights().length){apply(font);return;}
+    // The file picker must open synchronously from the user's click.
+    // Awaiting IndexedDB here loses browser user-activation (especially on mobile).
+    applyMullerRef.current=()=>apply("muller");
+    setNotice("Выбери купленный архив Muller .zip или файлы .otf. Они останутся только в браузере.");
+    mullerInputRef.current?.click();
   }
 
   async function importMullerFonts(files:File[]):Promise<void> {
     try {
       const count=await installMullerFonts(files);
+      setMullerStyles(installedMullerWeights());
       applyMullerRef.current?.();
       applyMullerRef.current=null;
-      setNotice("Muller: установлено "+count+" начертаний только в этом браузере.");
+      setNotice("Muller: импортировано "+count+" начертаний, включая жирные и курсивные из архива. Файлы остаются в браузере.");
     } catch(cause) {
       setError(cause instanceof Error?cause.message:"Не удалось установить Muller.");
     }
@@ -1764,8 +1774,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <input ref={mullerInputRef} type="file" accept=".woff,.woff2,.ttf,.otf" multiple
-        className="background-file-input" aria-label="Загрузить лицензированные начертания Muller"
+      <input ref={mullerInputRef} type="file" accept=".zip,.woff,.woff2,.ttf,.otf" multiple
+        className="background-file-input" aria-label="Загрузить купленный ZIP Muller или файлы шрифта"
         onChange={event=>{
           const files=Array.from(event.currentTarget.files??[]);
           event.currentTarget.value="";
@@ -2423,7 +2433,8 @@ export default function App() {
                           <select aria-label="Начертание Muller" value={selectedFloatingNote.fontWeight??400}
                             onChange={event=>updateFloatingText(selectedFloatingNote.id,
                               {fontWeight:Number(event.target.value)})}>
-                            {MULLER_WEIGHTS.map(weight=><option key={weight.value} value={weight.value}>{weight.label}</option>)}
+                            {MULLER_WEIGHTS.map(weight=><option key={weight.value} value={weight.value}
+                              disabled={!mullerStyles.includes(weight.value)}>{weight.label}</option>)}
                           </select>
                         )}
                         <button type="button" onClick={()=>{
@@ -2484,14 +2495,24 @@ export default function App() {
                           <select aria-label="Начертание Muller для надписи"
                             value={selected.textBlocks?.[textSelected]?.fontWeight??(textSelected==="body"?400:800)}
                             onChange={event=>changeTextWeight(textSelected,Number(event.target.value))}>
-                            {MULLER_WEIGHTS.map(weight=><option key={weight.value} value={weight.value}>{weight.label}</option>)}
+                            {MULLER_WEIGHTS.map(weight=><option key={weight.value} value={weight.value}
+                              disabled={!mullerStyles.includes(weight.value)}>{weight.label}</option>)}
                           </select>
                         )}
                         <button type="button" title="Редактировать на слайде"
                           onMouseDown={e=>e.preventDefault()}
                           onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>
                         <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
-                          onClick={() => formatSelectedMarkdown("**")}><strong>Ж</strong></button>
+                          onClick={()=>{
+                            const isMuller=selected.textBlocks?.[textSelected]?.font==="muller";
+                            const weight=selected.textBlocks?.[textSelected]?.fontWeight
+                              ?? (textSelected==="body"?400:800);
+                            if(isMuller && !mullerHasStyle(Math.max(700,weight))){
+                              setNotice("Чтобы сделать Muller жирным, загрузи файл Bold или полный ZIP Muller.");
+                              applyMullerRef.current=()=>formatSelectedMarkdown("**");
+                              mullerInputRef.current?.click();
+                            } else formatSelectedMarkdown("**");
+                          }}><strong>Ж</strong></button>
                         <button type="button" title="Курсив" onMouseDown={e=>e.preventDefault()}
                           onClick={() => formatSelectedMarkdown("*")}><em>К</em></button>
                         <button type="button" title="Подчеркнуть (Ctrl+U)" onMouseDown={e=>e.preventDefault()}
@@ -2652,6 +2673,16 @@ export default function App() {
                   Вернуть {key==="title"?"заголовок":key==="body"?"текст":"верхнюю надпись"}
                 </button>
               ))}
+            </div>
+          )}
+          {selected && (
+            <div className="muller-local-manager" role="group" aria-label="Локальные шрифты Muller">
+              <button type="button" onClick={()=>mullerInputRef.current?.click()}>
+                <Icon name="upload" size={14}/> Загрузить Muller ZIP
+              </button>
+              <span>{mullerStyles.length
+                ? "Muller в этом браузере: "+mullerStyles.length+" начертаний"
+                : "Регулярный и жирный Muller из купленного архива"}</span>
             </div>
           )}
           {selected && (

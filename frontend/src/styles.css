@@ -2009,3 +2009,21 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .wizard-step {padding:4px}
   .preview-area {padding:8px}
 }
+
+/* Licensed font files are imported only into the current browser. */
+.muller-local-manager {
+  display:flex;justify-content:center;align-items:center;
+  gap:9px;flex-wrap:wrap;margin:7px 0 3px;
+  font-size:11px;color:#816959;
+}
+.muller-local-manager button {
+  display:inline-flex;align-items:center;gap:5px;min-height:34px;
+  background:#fff9f2;color:#674333;border:1px solid #d8bda7;
+  border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;
+}
+.muller-local-manager button:hover {background:#f3e4d7}
+@media(max-width:740px) {
+  .muller-local-manager{padding:4px 8px;gap:6px}
+  .muller-local-manager button{min-height:42px}
+  .muller-local-manager span{text-align:center}
+}

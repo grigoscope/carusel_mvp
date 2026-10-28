@@ -1382,6 +1382,16 @@ export default function App() {
     setSelectedFloatingId(null);setEditingFloatingId(null);
   }
 
+  function snapDuringDrag(x:number,y:number,width:number,height:number,alt=false){
+    const canvas=previewRef.current;
+    const bounds=canvas?.getBoundingClientRect();
+    const threshold=bounds?.width ? 8*dimensions.width/bounds.width : 10;
+    const result=snapObjectCenter(x,y,width,height,dimensions.width,dimensions.height,threshold,alt);
+    setAlignmentGuides(previous=>previous.vertical===result.vertical&&previous.horizontal===result.horizontal
+      ? previous : {vertical:result.vertical,horizontal:result.horizontal});
+    return result;
+  }
+
   function dragPicture(event: ReactPointerEvent<HTMLCanvasElement>): void {
     const bg=backgroundDragRef.current;
     if(bg && bg.pointerId===event.pointerId){
@@ -1402,8 +1412,9 @@ export default function App() {
       const bounds=illustrationBounds(selected,dimensions.width,dimensions.height,loadedArtworkRef.current);
       const x=Math.max(0,Math.min(dimensions.width-bounds.width,point.x-pictureDrag.offsetX));
       const y=Math.max(0,Math.min(dimensions.height-bounds.height,point.y-pictureDrag.offsetY));
+      const snapped=snapDuringDrag(x,y,bounds.width,bounds.height,event.altKey);
       setDraft(old => ({...old,slides:old.slides.map(slide=>slide.id===selected.id
-        ? {...slide,imageX:x/dimensions.width,imageY:y/dimensions.height} : slide)}));
+        ? {...slide,imageX:snapped.x/dimensions.width,imageY:snapped.y/dimensions.height} : slide)}));
       return;
     }
     const textDrag=textDraggingRef.current;
@@ -1414,14 +1425,18 @@ export default function App() {
     setEditingText(null);
     const point=pointerLocation(event);
     const current=selected.textBlocks?.[textDrag.key] ?? placementForRect(textLayout[textDrag.key]);
+    const rect=textLayout[textDrag.key];
+    const snapped=snapDuringDrag(point.x-textDrag.offsetX,
+      point.y-textDrag.offsetTop,rect.width,rect.height,event.altKey);
     changeTextPlacement(textDrag.key,{
       ...current,
-      x:(point.x-textDrag.offsetX)/dimensions.width,
-      y:(point.y-textDrag.offsetTop+textDrag.textHeight)/dimensions.height
+      x:snapped.x/dimensions.width,
+      y:(snapped.y+textDrag.textHeight)/dimensions.height
     },textDrag.slideId);
   }
 
   function endPictureDrag(event: ReactPointerEvent<HTMLCanvasElement>): void {
+    setAlignmentGuides({vertical:false,horizontal:false});
     const wasDragging = draggingRef.current?.pointerId === event.pointerId ||
       textDraggingRef.current?.pointerId === event.pointerId ||
       backgroundDragRef.current?.pointerId === event.pointerId;
@@ -1567,6 +1582,7 @@ export default function App() {
     const cx=box.left+(selectedTransformRect.x+selectedTransformRect.width/2)*box.width/dimensions.width;
     const cy=box.top+(selectedTransformRect.y+selectedTransformRect.height/2)*box.height/dimensions.height;
     beginGesture();
+    setAlignmentGuides({vertical:false,horizontal:false});
     setEditingFloatingId(null);
     event.preventDefault();event.stopPropagation();
     transformRef.current={pointerId:event.pointerId,slideId:selected.id,type,key:textSelected??undefined,
@@ -1590,10 +1606,14 @@ export default function App() {
     if (gesture.type==="image") {
       const maxX=Math.max(0,1-(picture?.width??0)/dimensions.width);
       const maxY=Math.max(0,1-(picture?.height??0)/dimensions.height);
+      const x=Math.max(0,Math.min(maxX,gesture.startX+dx))*dimensions.width;
+      const y=Math.max(0,Math.min(maxY,gesture.startY+dy))*dimensions.height;
+      const aligned=gesture.mode==="move"&&picture
+        ? snapDuringDrag(x,y,picture.width,picture.height,event.altKey) : {x,y};
       setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===id ? gesture.mode==="rotate"
         ? {...slide,imageRotation:rotation}
-        : {...slide,imageX:Math.max(0,Math.min(maxX,gesture.startX+dx)),
-            imageY:Math.max(0,Math.min(maxY,gesture.startY+dy))}
+        : {...slide,imageX:aligned.x/dimensions.width,
+            imageY:aligned.y/dimensions.height}
         :slide)}));
     } else if(gesture.type==="text"&&gesture.key){
       const key=gesture.key;
@@ -1601,23 +1621,37 @@ export default function App() {
         if(slide.id!==id)return slide;
         const base=slide.textBlocks?.[key] ?? (selectedTextRect ? placementForRect(selectedTextRect) :
           {x:gesture.startX,y:gesture.startY,width:.6,fontScale:1});
+        const topOffset=selectedTextRect
+          ? selectedTextRect.top-gesture.startY*dimensions.height:0;
+        const x=(gesture.startX+dx)*dimensions.width;
+        const y=(gesture.startY+dy)*dimensions.height+topOffset;
+        const aligned=gesture.mode==="move"&&selectedTextRect
+          ? snapDuringDrag(x,y,selectedTextRect.width,selectedTextRect.height,event.altKey):{x,y};
         const config=gesture.mode==="rotate"
           ? {...base,rotation}
-          : {...base,x:gesture.startX+dx,y:gesture.startY+dy};
+          : {...base,x:aligned.x/dimensions.width,
+              y:(aligned.y-topOffset)/dimensions.height};
         return {...slide,textBlocks:{...slide.textBlocks,[key]:clampTextPlacement(config)}};
       })}));
     } else if(gesture.noteId){
+      const x=gesture.startX+dx,y=gesture.startY+dy;
+      const box=floatingTextGeometry;
+      const offset=box ? box.y-gesture.startY*dimensions.height : 0;
+      const aligned=gesture.mode==="move"&&box
+        ? snapDuringDrag(x*dimensions.width,y*dimensions.height+offset,
+          box.width,box.height,event.altKey) : {x:x*dimensions.width,y:y*dimensions.height+offset};
       setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id!==id?slide:{
         ...slide,floatingTexts:(slide.floatingTexts??[]).map(note=>note.id!==gesture.noteId?note:
           gesture.mode==="rotate"?{...note,rotation}:{
-            ...note,x:Math.max(0,Math.min(1-note.width,gesture.startX+dx)),
-            y:Math.max(.03,Math.min(.94,gesture.startY+dy))})
+            ...note,x:Math.max(0,Math.min(1-note.width,aligned.x/dimensions.width)),
+            y:Math.max(.03,Math.min(.94,(aligned.y-offset)/dimensions.height))})
       })}));
     }
   }
 
   function endTransform(event:ReactPointerEvent<HTMLButtonElement>):void {
     if(transformRef.current?.pointerId!==event.pointerId)return;
+    setAlignmentGuides({vertical:false,horizontal:false});
     transformRef.current=null;
     endGesture();
     if(event.currentTarget.hasPointerCapture(event.pointerId))
@@ -2342,6 +2376,12 @@ export default function App() {
                     onPointerDown={startPictureDrag} onPointerMove={dragPicture}
                     onPointerUp={endPictureDrag} onPointerCancel={endPictureDrag}
                     aria-label="Предпросмотр карточки. Нажми на свободную область, чтобы выбрать фон." />
+                  {(alignmentGuides.vertical||alignmentGuides.horizontal) && (
+                    <div className="editor-alignment-guides" aria-hidden="true">
+                      {alignmentGuides.vertical && <span className="guide-center-vertical"/>}
+                      {alignmentGuides.horizontal && <span className="guide-center-horizontal"/>}
+                    </div>
+                  )}
                   {backgroundSelected && (
                     <div className="background-selection-outline" aria-label="Выделенный фон">
                       <CanvasFloatingControls canvas={previewRef.current} kind="toolbar"

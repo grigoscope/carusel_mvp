@@ -1944,7 +1944,7 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .wizard-workspace.phase-3.editor-wide,
   .wizard-workspace.phase-3 {display:block;width:100%;max-width:100%;min-width:0}
   .wizard-workspace.phase-3 .preview-area {width:100%;min-width:0;padding:10px 8px 16px}
-  .wizard-workspace.phase-3 .stage {
+  .wizard-workspace.phase-3.editor-wide .stage, .wizard-workspace.phase-3 .stage {
     position:relative;min-height:0;margin-top:10px;
     padding:12px 5px;gap:0;overflow:visible;
     border-radius:13px;

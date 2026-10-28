@@ -936,12 +936,12 @@ export default function App() {
 
   function selectTypeface(font:FontId,apply:(value:FontId)=>void):void {
     if(font!=="muller"){apply(font);return;}
-    void restoreMullerFont().then(installed=>{
-      if(installed) {apply(font);return;}
-      applyMullerRef.current=()=>apply("muller");
-      setNotice("Выбери купленный архив Muller .zip или файлы .otf. Они останутся только в браузере.");
-      mullerInputRef.current?.click();
-    }).catch(()=>setError("Не удалось загрузить Muller из локального хранилища."));
+    if(installedMullerWeights().length){apply(font);return;}
+    // The file picker must open synchronously from the user's click.
+    // Awaiting IndexedDB here loses browser user-activation (especially on mobile).
+    applyMullerRef.current=()=>apply("muller");
+    setNotice("Выбери купленный архив Muller .zip или файлы .otf. Они останутся только в браузере.");
+    mullerInputRef.current?.click();
   }
 
   async function importMullerFonts(files:File[]):Promise<void> {
@@ -2509,6 +2509,7 @@ export default function App() {
                               ?? (textSelected==="body"?400:800);
                             if(isMuller && !mullerHasStyle(Math.max(700,weight))){
                               setNotice("Чтобы сделать Muller жирным, загрузи файл Bold или полный ZIP Muller.");
+                              applyMullerRef.current=()=>formatSelectedMarkdown("**");
                               mullerInputRef.current?.click();
                             } else formatSelectedMarkdown("**");
                           }}><strong>Ж</strong></button>

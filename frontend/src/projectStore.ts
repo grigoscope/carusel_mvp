@@ -106,6 +106,15 @@ export function sanitizeDraft(value: unknown): Draft {
         item.image.length <= 1_600_000 ? item.image : undefined,
       backgroundId: typeof item.backgroundId === "string" && backgroundAssets[item.backgroundId]
         ? item.backgroundId : undefined,
+      backgroundX: typeof item.backgroundX === "number" && Number.isFinite(item.backgroundX)
+        ? Math.max(0,Math.min(1,item.backgroundX)) : undefined,
+      backgroundY: typeof item.backgroundY === "number" && Number.isFinite(item.backgroundY)
+        ? Math.max(0,Math.min(1,item.backgroundY)) : undefined,
+      backgroundScale: typeof item.backgroundScale === "number" && Number.isFinite(item.backgroundScale)
+        ? Math.max(1,Math.min(3,item.backgroundScale)) : undefined,
+      hiddenTextBlocks: Array.isArray(item.hiddenTextBlocks)
+        ? (["eyebrow","title","body"] as const).filter(key => (item.hiddenTextBlocks as unknown[]).includes(key))
+        : undefined,
       handleFont: isFontId(item.handleFont) ? item.handleFont : undefined,
       pageFont: isFontId(item.pageFont) ? item.pageFont : undefined,
       imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const,
@@ -133,6 +142,7 @@ export function sanitizeDraft(value: unknown): Draft {
               width: clamp(note.width,.6,.15,.9),
               fontScale: clamp(note.fontScale,1,.5,3),
               font: isFontId(note.font) ? note.font : undefined,
+              fontWeight: typeof note.fontWeight === "number" && [300,400,500,600,700,800,900].includes(note.fontWeight) ? note.fontWeight : undefined,
               rotation: typeof note.rotation === "number" && Number.isFinite(note.rotation) ? ((Math.round(note.rotation*10)/10%360)+360)%360 : undefined
             };
           }) : undefined,
@@ -150,6 +160,7 @@ export function sanitizeDraft(value: unknown): Draft {
               width: bounded(config.width, .65, .16, .92),
               fontScale: bounded(config.fontScale, 1, TEXT_FONT_MIN, TEXT_FONT_MAX),
               ...(isFontId(config.font) ? {font:config.font} : {}),
+              ...(typeof config.fontWeight === "number" && [300,400,500,600,700,800,900].includes(config.fontWeight) ? {fontWeight:config.fontWeight} : {}),
               ...(typeof config.rotation === "number" && Number.isFinite(config.rotation) ? {rotation:((Math.round(config.rotation*10)/10%360)+360)%360} : {})
             }]] as const;
           }))

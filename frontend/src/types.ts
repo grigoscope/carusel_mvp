@@ -18,6 +18,7 @@ export interface TextBlockPlacement {
   width: number;
   fontScale: number;
   font?: FontId;
+  fontWeight?: number;
   rotation?: number;
 }
 export type TextBlockPlacements = Partial<Record<TextBlockKey, TextBlockPlacement>>;
@@ -30,6 +31,7 @@ export interface FloatingText {
   width: number;
   fontScale: number;
   font?: FontId;
+  fontWeight?: number;
   rotation?: number;
 }
 
@@ -43,6 +45,12 @@ export interface Slide {
   image?: string;
   /** Shared photo ID from Draft.backgroundAssets; one image for many cards. */
   backgroundId?: string;
+  /** Crop focus and zoom for the shared background asset, per slide. */
+  backgroundX?: number;
+  backgroundY?: number;
+  backgroundScale?: number;
+  /** Hidden built-in text fields can be restored without losing content. */
+  hiddenTextBlocks?: TextBlockKey[];
   handleFont?: FontId;
   pageFont?: FontId;
   imageMode?: "illustration" | "background";

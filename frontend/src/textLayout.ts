@@ -28,6 +28,7 @@ export function clampTextPlacement(value: TextBlockPlacement): TextBlockPlacemen
     width: constrain(Number.isFinite(value.width) ? value.width : .65,.16,.92),
     fontScale: clampTextFontScale(value.fontScale),
     ...(value.font ? {font:value.font} : {}),
+    ...(value.fontWeight && [300,400,500,600,700,800,900].includes(value.fontWeight) ? {fontWeight:value.fontWeight} : {}),
     ...(typeof value.rotation === "number" && Number.isFinite(value.rotation) ? {rotation:((Math.round(value.rotation*10)/10%360)+360)%360} : {})
   };
 }
@@ -70,6 +71,7 @@ export function computeSlideTextLayout(
     const normalized=config?clampTextPlacement(config):null;
     const fontScale=normalized?.fontScale??1;
     const family=fontFamilyFor(normalized?.font);
+    const weight=normalized?.fontWeight ?? base.weight;
     const requestedX=normalized?normalized.x*width:base.x;
     const x=constrain(requestedX,0,Math.max(0,width-130));
     const requestedWidth=normalized?normalized.width*width:base.width;
@@ -81,19 +83,19 @@ export function computeSlideTextLayout(
     // is authoritative, even when the title wraps to more lines.
     if (key==="title" && !normalized) {
       while (font>(compact?30:38)
-        && measuredLineCount(ctx,original,blockWidth,font,base.weight,100,family)>base.maxLines) {
+        && measuredLineCount(ctx,original,blockWidth,font,weight,100,family)>base.maxLines) {
         font-=4;
       }
     }
     const lineHeight=font*base.mult;
     // Never truncate authored text or insert an ellipsis. Extra lines remain
     // in the actual block; the user can reposition or resize it.
-    const limit = Math.max(1, measuredLineCount(ctx, original, blockWidth, font, base.weight, 1000, family));
+    const limit = Math.max(1, measuredLineCount(ctx, original, blockWidth, font, weight, 1000, family));
     const lines = limit;
     return {
       key,x,baseline,top:baseline-font*.85,width:blockWidth,
       height:Math.max(font,lineHeight*lines),fontSize:font,
-      fontScale:font/base.baseSize,fontFamily:family,lineHeight,maxLines:limit,weight:base.weight
+      fontScale:font/base.baseSize,fontFamily:family,lineHeight,maxLines:limit,weight
     };
   };
   const eyebrow=make("eyebrow",slide.eyebrow||"SWIPELAB",defaults.eyebrow.y);

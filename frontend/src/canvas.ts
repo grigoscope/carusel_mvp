@@ -1,4 +1,5 @@
 import { fontFamilyFor } from "./fontCatalog.js";
+import { coverCrop } from "./backgroundPosition.js";
 import type { Platform, Slide, ThemeName } from "./types";
 import { formatDimensions } from "./platformFormats.js";
 import { drawRichText, measureRichLines } from "./richText.js";
@@ -87,19 +88,12 @@ export function illustrationBounds(
 /** Fill a rectangle without stretching a user-provided illustration. */
 function drawCoverImage(
   ctx: CanvasRenderingContext2D, image: HTMLImageElement,
-  x: number, y: number, width: number, height: number
+  x: number, y: number, width: number, height: number,
+  focusX=.5, focusY=.5, zoom=1
 ): void {
-  const sourceWidth = image.naturalWidth;
-  const sourceHeight = image.naturalHeight;
-  if (!sourceWidth || !sourceHeight) return;
-  const scale = Math.max(width / sourceWidth, height / sourceHeight);
-  const croppedWidth = width / scale;
-  const croppedHeight = height / scale;
-  ctx.drawImage(
-    image,
-    (sourceWidth - croppedWidth) / 2, (sourceHeight - croppedHeight) / 2,
-    croppedWidth, croppedHeight, x, y, width, height
-  );
+  const crop=coverCrop(image.naturalWidth,image.naturalHeight,width,height,zoom,focusX,focusY);
+  if (!crop) return;
+  ctx.drawImage(image,crop.x,crop.y,crop.width,crop.height,x,y,width,height);
 }
 
 export function drawSlide(
@@ -137,7 +131,8 @@ export function drawSlide(
     // A real full-slide photo, behind decorations and all text.
     ctx.save();
     ctx.globalAlpha = .78;
-    drawCoverImage(ctx, backgroundImage, 0, 0, width, height);
+    drawCoverImage(ctx, backgroundImage, 0, 0, width, height,
+      slide.backgroundX ?? .5,slide.backgroundY ?? .5,slide.backgroundScale ?? 1);
     ctx.restore();
   } else if (illustration && slide.imageMode === "background") {
     // Preserve the original legacy faded-background behavior.
@@ -185,17 +180,18 @@ export function drawSlide(
     paintCtx.restore();
     return result;
   }
-  if (hiddenEditingBlock !== "eyebrow") drawTextBlock("eyebrow",(slide.eyebrow || "SWIPELAB").toUpperCase());
+  if (hiddenEditingBlock !== "eyebrow" && !slide.hiddenTextBlocks?.includes("eyebrow"))
+    drawTextBlock("eyebrow",(slide.eyebrow || "SWIPELAB").toUpperCase());
 
   ctx.fillStyle = p.foreground;
-  const titleEnd = hiddenEditingBlock === "title"
+  const titleEnd = hiddenEditingBlock === "title" || slide.hiddenTextBlocks?.includes("title")
     ? layout.title.baseline + layout.title.height
     : drawTextBlock("title",slide.title || "Без заголовка").endY;
 
   ctx.fillStyle = p.accent;
   ctx.fillRect(layout.title.x, titleEnd + 10, 110, 6);
   ctx.fillStyle = p.muted;
-  if (hiddenEditingBlock !== "body") drawTextBlock("body",slide.body);
+  if (hiddenEditingBlock !== "body" && !slide.hiddenTextBlocks?.includes("body")) drawTextBlock("body",slide.body);
   for (const note of slide.floatingTexts ?? []) {
     if (note.id === hiddenFloatingTextId) continue;
     ctx.fillStyle = p.foreground;
@@ -204,7 +200,7 @@ export function drawSlide(
     ctx.save();
     if (note.rotation) {
       const blockWidth=Math.min(note.width * width,width-note.x*width);
-      const lineCount=measureRichLines(ctx,note.text,blockWidth,fontSize,400,
+      const lineCount=measureRichLines(ctx,note.text,blockWidth,fontSize,note.fontWeight??400,
         fontFamilyFor(note.font)).length;
       const rect=floatingTextRect(note,width,height,lineCount);
       const cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
@@ -212,7 +208,7 @@ export function drawSlide(
     }
     drawRichText(ctx, note.text, note.x * width, note.y * height,
       Math.min(note.width * width, width - note.x * width),
-      fontSize, lineHeight, 100, 400, fontFamilyFor(note.font));
+      fontSize, lineHeight, 100, note.fontWeight??400, fontFamilyFor(note.font));
     ctx.restore();
   }
   if (bounds && illustration) {

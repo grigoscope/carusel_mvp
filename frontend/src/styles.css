@@ -2027,3 +2027,69 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
   .muller-local-manager button{min-height:42px}
   .muller-local-manager span{text-align:center}
 }
+
+/* Font selection remains in the top row; editing actions live below it. */
+.canvas-floating-toolbar .text-floating-toolbar{
+  display:flex;flex-direction:column;align-items:stretch;
+  gap:0;max-width:min(440px,calc(100vw - 16px));
+  min-width:min(275px,calc(100vw - 16px));
+  padding:0;overflow:hidden;
+  max-height:min(46dvh,320px);
+}
+.text-font-row{
+  display:flex;flex-wrap:wrap;align-items:center;
+  min-height:43px;gap:7px;padding:7px 9px;
+}
+.text-font-row select{flex:1 1 132px;max-width:none!important}
+.text-format-row{
+  display:flex;flex-wrap:wrap;align-items:center;
+  gap:4px;padding:7px 9px;
+  border-top:1px solid #e8d9cd;
+  background:#fff9f2;
+}
+.text-format-row button{
+  min-height:30px;min-width:30px;border-radius:6px;
+}
+.canvas-floating-portal .text-format-row button:focus-visible{
+  outline:2px solid #b58465;outline-offset:1px;
+}
+/* Smart rulers are visible only on the drag frame where the midpoint snaps. */
+.editor-alignment-guides{
+  position:absolute;inset:0;z-index:15;
+  overflow:hidden;pointer-events:none;
+}
+.editor-alignment-guides .guide-center-vertical,
+.editor-alignment-guides .guide-center-horizontal{
+  position:absolute;display:block;
+  border-color:#0c8c9b;opacity:.85;
+  filter:drop-shadow(0 0 2px #fff);
+}
+.guide-center-vertical{top:0;bottom:0;left:50%;border-left:1px dashed}
+.guide-center-horizontal{left:0;right:0;top:50%;border-top:1px dashed}
+/* Progress belongs to the project collection, never a global error toast. */
+.projects-cloud-loading{
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;
+  margin:12px 0 18px;padding:13px 16px;
+  border:1px solid #e5d5c6;border-radius:12px;
+  background:#fffaf5;color:#73584a;font-size:13px;font-weight:600;
+}
+.projects-cloud-loading .btn{margin-left:auto}
+/* Local font library can become Premium gated without exposing any font bytes. */
+.design-custom-fonts{
+  display:flex;flex-direction:column;align-items:flex-start;
+  gap:9px;margin:18px 0;padding:15px;
+  border-radius:13px;border:1px solid #dfcbb8;
+  background:#fffaf4;
+}
+.design-custom-fonts>strong{font-size:13px;color:#6a4c38}
+.design-custom-fonts>p{font-size:12px;line-height:1.5;color:#796456;margin:0}
+.design-custom-fonts>span{font-size:11px;line-height:1.5;color:#796456;overflow-wrap:anywhere}
+@media(max-width:740px){
+  .canvas-floating-toolbar .text-floating-toolbar{
+    min-width:0;width:min(400px,calc(100vw - 16px));
+    max-height:min(35dvh,290px);
+  }
+  .text-format-row{gap:4px;max-height:21dvh;overflow-y:auto}
+  .text-format-row button{min-height:36px;min-width:36px}
+  .projects-cloud-loading{margin:9px 8px 16px;font-size:12px}
+}

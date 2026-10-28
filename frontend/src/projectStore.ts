@@ -106,6 +106,15 @@ export function sanitizeDraft(value: unknown): Draft {
         item.image.length <= 1_600_000 ? item.image : undefined,
       backgroundId: typeof item.backgroundId === "string" && backgroundAssets[item.backgroundId]
         ? item.backgroundId : undefined,
+      backgroundX: typeof item.backgroundX === "number" && Number.isFinite(item.backgroundX)
+        ? Math.max(0,Math.min(1,item.backgroundX)) : undefined,
+      backgroundY: typeof item.backgroundY === "number" && Number.isFinite(item.backgroundY)
+        ? Math.max(0,Math.min(1,item.backgroundY)) : undefined,
+      backgroundScale: typeof item.backgroundScale === "number" && Number.isFinite(item.backgroundScale)
+        ? Math.max(1,Math.min(3,item.backgroundScale)) : undefined,
+      hiddenTextBlocks: Array.isArray(item.hiddenTextBlocks)
+        ? (["eyebrow","title","body"] as const).filter(key => item.hiddenTextBlocks.includes(key))
+        : undefined,
       handleFont: isFontId(item.handleFont) ? item.handleFont : undefined,
       pageFont: isFontId(item.pageFont) ? item.pageFont : undefined,
       imageMode: item.imageMode === "background" ? "background" as const : "illustration" as const,

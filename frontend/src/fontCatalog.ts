@@ -115,7 +115,7 @@ export async function restoreMullerFont():Promise<boolean>{
 
 function supportedFont(file:LocalFontFile):boolean{
   return /muller/i.test(file.name)
-    && /\\.(woff2?|ttf|otf)$/i.test(file.name)
+    && /\.(woff2?|ttf|otf)$/i.test(file.name)
     && !/trial|demo|narrow/i.test(file.name)
     && file.bytes.byteLength>=100&&file.bytes.byteLength<=2_000_000;
 }

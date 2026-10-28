@@ -2528,8 +2528,9 @@ export default function App() {
                         anchor={rotatedBounds({x:selectedTextRect.x,y:selectedTextRect.top,
                           width:selectedTextRect.width,height:selectedTextRect.height},
                           selected.textBlocks?.[textSelected]?.rotation??0)}>
-                        <div className="text-floating-toolbar">
-                        <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
+                        <div className="text-floating-toolbar" role="group" aria-label="Форматирование текста">
+                        <div className="text-font-row">
+                          <span>{textSelected === "title" ? "Заголовок" : textSelected === "body" ? "Текст" : "Надпись"}</span>
                         <select aria-label="Шрифт выделенной надписи"
                           value={selected.textBlocks?.[textSelected]?.font ?? "arial"}
                           onChange={event => selectTypeface(event.target.value as FontId,
@@ -2544,9 +2545,8 @@ export default function App() {
                               disabled={!mullerStyles.includes(weight.value)}>{weight.label}</option>)}
                           </select>
                         )}
-                        <button type="button" title="Редактировать на слайде"
-                          onMouseDown={e=>e.preventDefault()}
-                          onClick={() => setEditingText(textSelected)}><Icon name="pencil" size={15}/></button>
+                        </div>
+                        <div className="text-format-row" role="group" aria-label="Форматирование выделенного текста">
                         <button type="button" title="Жирный" onMouseDown={e=>e.preventDefault()}
                           onClick={()=>{
                             const isMuller=selected.textBlocks?.[textSelected]?.font==="muller";
@@ -2569,6 +2569,7 @@ export default function App() {
                         <button type="button" aria-label="Уменьшить текстовый блок" onClick={() => changeTextFont(textSelected,-.1)}>А−</button>
                         <button type="button" aria-label="Увеличить текст" onClick={() => changeTextFont(textSelected,.1)}>А+</button>
                         <button type="button" title="Вернуть исходное положение" onClick={() => resetTextPosition(textSelected)}>Сброс</button>
+                        </div>
                         </div>
                       </CanvasFloatingControls>
                       {(["top-left","top-right","bottom-left","bottom-right"] as const).map(corner => (
@@ -2607,7 +2608,7 @@ export default function App() {
                           onPointerDown={event=>startTransform(event,"rotate")}
                           onPointerMove={moveTransform}
                           onPointerUp={endTransform} onPointerCancel={endTransform}>
-                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-3-6M20 4v6h-6"/></svg>
+                          <Icon name="rotate-ccw" size={20}/>
                         </button>
                         {(textSelected || selectedFloatingId) && (
                           <button type="button" className="transform-gizmo-button transform-delete"

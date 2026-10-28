@@ -1617,16 +1617,16 @@ export default function App() {
         :slide)}));
     } else if(gesture.type==="text"&&gesture.key){
       const key=gesture.key;
+      const topOffset=selectedTextRect
+        ? selectedTextRect.top-gesture.startY*dimensions.height:0;
+      const x=(gesture.startX+dx)*dimensions.width;
+      const y=(gesture.startY+dy)*dimensions.height+topOffset;
+      const aligned=gesture.mode==="move"&&selectedTextRect
+        ? snapDuringDrag(x,y,selectedTextRect.width,selectedTextRect.height,event.altKey):{x,y};
       setDraft(old=>({...old,slides:old.slides.map(slide=>{
         if(slide.id!==id)return slide;
         const base=slide.textBlocks?.[key] ?? (selectedTextRect ? placementForRect(selectedTextRect) :
           {x:gesture.startX,y:gesture.startY,width:.6,fontScale:1});
-        const topOffset=selectedTextRect
-          ? selectedTextRect.top-gesture.startY*dimensions.height:0;
-        const x=(gesture.startX+dx)*dimensions.width;
-        const y=(gesture.startY+dy)*dimensions.height+topOffset;
-        const aligned=gesture.mode==="move"&&selectedTextRect
-          ? snapDuringDrag(x,y,selectedTextRect.width,selectedTextRect.height,event.altKey):{x,y};
         const config=gesture.mode==="rotate"
           ? {...base,rotation}
           : {...base,x:aligned.x/dimensions.width,

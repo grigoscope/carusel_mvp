@@ -5,8 +5,8 @@ import {isUserFontId,userFontFamily} from "../.tmp-tests/userFonts.js";
 import {isFontId,fontFamilyFor} from "../.tmp-tests/fontCatalog.js";
 
 test("center guides snap only when both axes are within a gentle threshold",()=>{
-  const near=snapObjectCenter(438,470,200,140,1080,1080,10);
-  assert.deepEqual(near,{x:440,y:470,vertical:true,horizontal:false});
+  const near=snapObjectCenter(438,445,200,140,1080,1080,10);
+  assert.deepEqual(near,{x:440,y:445,vertical:true,horizontal:false});
   const both=snapObjectCenter(437,466,200,140,1080,1080,10);
   assert.deepEqual(both,{x:440,y:470,vertical:true,horizontal:true});
   const far=snapObjectCenter(400,350,200,140,1080,1080,10);

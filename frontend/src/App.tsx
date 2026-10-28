@@ -25,7 +25,7 @@ import { backupNewProjects, collectMissingCloudProjects } from "./cloudTransfer"
 import { CloudWriteQueue, type CloudSaveState } from "./cloudWriteQueue";
 import { backupFilename, createProjectBackup, MAX_BACKUP_BYTES, parseProjectBackup } from "./projectBackup";
 import { applyBackground, removeBackground, backgroundAssetBytes, cloudDraftFits, type BackgroundScope } from "./backgrounds";
-import { FONT_OPTIONS, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFont, type FontId } from "./fontCatalog";
+import { FONT_OPTIONS, MULLER_WEIGHTS, ensureFontsLoaded, fontFamilyFor, restoreMullerFont, installMullerFonts, type FontId } from "./fontCatalog";
 import { shouldDeleteSelectedPhoto } from "./editorShortcuts";
 import { insertEditorSlideAt, moveEditorSlideToGap, duplicateEditorSlideAt, deleteEditorSlideAt } from "./editorSlideOperations";
 import { computeSlideTextLayout, type TextBlockRect } from "./textLayout";
@@ -935,15 +935,20 @@ export default function App() {
     }).catch(()=>setError("Не удалось загрузить Muller из локального хранилища."));
   }
 
-  async function importMullerFont(file:File):Promise<void> {
+  async function importMullerFonts(files:File[]):Promise<void> {
     try {
-      await installMullerFont(file);
+      const count=await installMullerFonts(files);
       applyMullerRef.current?.();
       applyMullerRef.current=null;
-      setNotice("Muller установлен в этом браузере. Файл шрифта не отправляется в облако.");
+      setNotice("Muller: установлено "+count+" начертаний только в этом браузере.");
     } catch(cause) {
       setError(cause instanceof Error?cause.message:"Не удалось установить Muller.");
     }
+  }
+  function changeTextWeight(key:TextBlockKey,weight:number):void {
+    if(!selected||!textLayout)return;
+    const current=selected.textBlocks?.[key]??placementForRect(textLayout[key]);
+    changeTextPlacement(key,{...current,fontWeight:weight},selected.id);
   }
 
   function changeTextTypeface(key: TextBlockKey, font: FontId): void {
@@ -966,7 +971,7 @@ export default function App() {
       slide.id === slideId ? {...slide,pageLabel:value} : slide)}), "slide:"+slideId+":pageLabel");
   }
 
-  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId;rotation:number}>): void {
+  function updateFloatingText(id: string, change: Partial<{text:string;x:number;y:number;width:number;fontScale:number;font:FontId;fontWeight:number;rotation:number}>): void {
     if (!selected) return;
     const slideId=selected.id;
     setDraft(old=>({...old,slides:old.slides.map(slide=>slide.id===slideId
@@ -1759,12 +1764,12 @@ export default function App() {
 
   return (
     <div className="app">
-      <input ref={mullerInputRef} type="file" accept=".woff,.woff2,.ttf,.otf"
-        className="background-file-input" aria-label="Загрузить собственный файл шрифта Muller"
+      <input ref={mullerInputRef} type="file" accept=".woff,.woff2,.ttf,.otf" multiple
+        className="background-file-input" aria-label="Загрузить лицензированные начертания Muller"
         onChange={event=>{
-          const file=event.currentTarget.files?.[0];
+          const files=Array.from(event.currentTarget.files??[]);
           event.currentTarget.value="";
-          if(file)void importMullerFont(file);
+          if(files.length)void importMullerFonts(files);
           else applyMullerRef.current=null;
         }} />
       {pendingBackground && (
@@ -2405,6 +2410,13 @@ export default function App() {
                             value => updateFloatingText(selectedFloatingNote.id,{font:value}))}>
                           {FONT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                         </select>
+                        {selectedFloatingNote.font==="muller" && (
+                          <select aria-label="Начертание Muller" value={selectedFloatingNote.fontWeight??400}
+                            onChange={event=>updateFloatingText(selectedFloatingNote.id,
+                              {fontWeight:Number(event.target.value)})}>
+                            {MULLER_WEIGHTS.map(weight=><option key={weight.value} value={weight.value}>{weight.label}</option>)}
+                          </select>
+                        )}
                         <button type="button" onClick={()=>{
                           const note=selected.floatingTexts?.find(item=>item.id===selectedFloatingNote.id);
                           if(note)updateFloatingText(note.id,{fontScale:Math.max(.5,note.fontScale-.1)});

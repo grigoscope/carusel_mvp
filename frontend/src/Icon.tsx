@@ -5,7 +5,7 @@ export type IconName =
   | "plus" | "search" | "download" | "upload" | "copy" | "trash" | "star"
   | "chevron-down" | "chevron-up" | "chevron-left" | "chevron-right"
   | "arrow-left" | "arrow-right" | "close" | "mic" | "mic-off"
-  | "sparkles" | "undo" | "redo" | "pencil" | "crown" | "image"
+  | "sparkles" | "undo" | "redo" | "pencil" | "rotate-ccw" | "crown" | "image"
   | "file" | "files" | "file-text" | "check" | "play" | "stop" | "info" | "user";
 
 export function Icon({name, size=18, filled=false, ...rest}: SVGProps<SVGSVGElement> & {
@@ -32,6 +32,7 @@ export function Icon({name, size=18, filled=false, ...rest}: SVGProps<SVGSVGElem
     undo:<><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></>,
     redo:<><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h2"/></>,
     pencil:<><path d="m4 20 4.5-1L20 7.5a2.2 2.2 0 0 0-3.5-3.5L5 15.5 4 20ZM14.5 6l3.5 3.5"/></>,
+    "rotate-ccw":<><path d="M3 10a9 9 0 1 1 1.8 7"/><path d="M3 4v6h6"/></>,
     crown:<><path d="m2 7 5 4 5-7 5 7 5-4-2 12H4L2 7Zm2 12h16v2H4z"/></>,
     image:<><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.4"/><path d="m4 18 6-6 3 3 2.5-2.5L20 17"/></>,
     file:<><path d="M6 2h8l5 5v15H6zM14 2v5h5"/></>,

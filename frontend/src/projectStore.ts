@@ -113,7 +113,7 @@ export function sanitizeDraft(value: unknown): Draft {
       backgroundScale: typeof item.backgroundScale === "number" && Number.isFinite(item.backgroundScale)
         ? Math.max(1,Math.min(3,item.backgroundScale)) : undefined,
       hiddenTextBlocks: Array.isArray(item.hiddenTextBlocks)
-        ? (["eyebrow","title","body"] as const).filter(key => item.hiddenTextBlocks.includes(key))
+        ? (["eyebrow","title","body"] as const).filter(key => (item.hiddenTextBlocks as unknown[]).includes(key))
         : undefined,
       handleFont: isFontId(item.handleFont) ? item.handleFont : undefined,
       pageFont: isFontId(item.pageFont) ? item.pageFont : undefined,

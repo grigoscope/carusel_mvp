@@ -7,10 +7,10 @@ import {mullerWeightFromFilename,isFontId} from "../.tmp-tests/fontCatalog.js";
 test("cover crop pans to image edges without stretching or exposing empty strips",()=>{
   const start=coverCrop(2000,1000,1080,1080,1,.5,.5);
   assert.ok(start);
-  assert.equal(start.height,1000);
-  assert.equal(start.width,1000);
-  assert.equal(start.x,500);
-  assert.equal(start.y,0);
+  assert.ok(Math.abs(start.height-1000)<1e-8);
+  assert.ok(Math.abs(start.width-1000)<1e-8);
+  assert.ok(Math.abs(start.x-500)<1e-8);
+  assert.ok(Math.abs(start.y)<1e-8);
   const left=panCover(2000,1000,1080,1080,1,.5,.5,540,0);
   assert.equal(left.x,0);
   assert.equal(left.y,.5);

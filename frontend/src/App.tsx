@@ -527,7 +527,9 @@ export default function App() {
   function requireProjectAccount(action:PendingProjectAction):boolean {
     if (account && cloudLoaded) return true;
     if (account) {
-      setError("Дождись загрузки проектов из облака.");
+      // Loading feedback already lives under "Мои проекты".
+      // Don't duplicate it in the global notification at the top.
+      if (projectId) setError("Дождись загрузки проектов из облака.");
       return false;
     }
     setPendingProjectAction(action);

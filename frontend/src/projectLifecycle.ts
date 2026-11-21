@@ -23,7 +23,3 @@ export function shouldKeepNewProject(current: Draft, initial: Draft): boolean {
   return hasProjectEdits(current, initial);
 }
 
-export type PendingProjectAction =
-  | { kind: "new" }
-  | { kind: "open"; id: string }
-  | { kind: "duplicate"; id: string };

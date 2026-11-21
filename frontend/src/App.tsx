@@ -31,7 +31,7 @@ import { IdeaSlideCard } from "./IdeaSlideCard";
 import { applyComposerPreset, composerPresets, moveIdeaCardToGap, targetDropGap, reconcileComposedSlides, insertIdeaCard, removeIdeaCard } from "./ideaComposer";
 import { canProceed, createProject, createLocalId, duplicateLocalProject, emptyDraft, persistProjects, projectDisplayName, readProjects, renameLocalProject, setProjectFavorite } from "./projectStore";
 import type { Draft, LocalProject, ProjectSort } from "./projectStore";
-import { shouldKeepNewProject, type PendingProjectAction } from "./projectLifecycle";
+import { shouldKeepNewProject } from "./projectLifecycle";
 import type { Platform, Slide, ThemeName, TextBlockKey, TextBlockPlacement } from "./types";
 
 type FlowStep = 0 | 1 | 2 | 3;
@@ -89,7 +89,6 @@ export default function App() {
   const [accountFeatureChecked, setAccountFeatureChecked] = useState(false);
   const [accountFeatureRetry, setAccountFeatureRetry] = useState(0);
   const [account, setAccount] = useState<Account | null>(null);
-  const [pendingProjectAction, setPendingProjectAction] = useState<PendingProjectAction | null>(null);
   const pendingNewProjectRef = useRef<LocalProject | null>(null);
   const [emailVerificationError, setEmailVerificationError] = useState("");
   const [emailVerificationBusy, setEmailVerificationBusy] = useState(false);
@@ -364,26 +363,7 @@ export default function App() {
     await logoutAccount();
     setAccount(null);
     setResumePremiumAfterLogin(false);
-    pendingNewProjectRef.current=null;
-    backToDashboard();
   }
-
-  // Replay exactly the requested action after a successful login or email
-  // verification. Closing the auth dialog cancels the pending action.
-  useEffect(()=>{
-    if(!account || !pendingProjectAction)return;
-    const action=pendingProjectAction;
-    setPendingProjectAction(null);
-    setAccountDialogOpen(false);
-    if(action.kind==="new") {
-      startNewProject();
-      return;
-    }
-    const target=currentProjectsRef.current.find(project=>project.id===action.id);
-    if(!target)return;
-    if(action.kind==="open")openProject(target);
-    if(action.kind==="duplicate")duplicateProject(target);
-  },[account,pendingProjectAction]);
 
   useEffect(()=>{
     if(!account || !resumePremiumAfterLogin)return;
@@ -398,16 +378,8 @@ export default function App() {
     setAccountDialogOpen(true);
   }
 
-  function requireProjectAccount(action:PendingProjectAction):boolean {
-    if(account)return true;
-    setPendingProjectAction(action);
-    setAccountDialogOpen(true);
-    return false;
-  }
-
   function closeAccountDialog():void {
     setAccountDialogOpen(false);
-    setPendingProjectAction(null);
     setResumePremiumAfterLogin(false);
   }
 
@@ -464,12 +436,9 @@ export default function App() {
     setNotice("Карусель создана. Проверь тексты, затем выбери оформление.");
   }
 
+  // Guests can create, edit and export: projects live in this browser.
+  // An account is optional and only adds cloud copies.
   function createNewProject(): void {
-    if(!requireProjectAccount({kind:"new"}))return;
-    startNewProject();
-  }
-
-  function startNewProject():void {
     if (projects.length >= 40) {
       setError("Лимит локальных проектов — 40. Удали ненужные перед созданием нового.");
       return;
@@ -502,7 +471,6 @@ export default function App() {
   }
 
   async function importProjectBackupFile(file: File): Promise<void> {
-    if(!account){setAccountDialogOpen(true);return;}
     if (backupImportBusy) return;
     setBackupImportBusy(true);
     const snapshot = currentProjectsRef.current;
@@ -560,7 +528,6 @@ export default function App() {
   }
 
   function duplicateProject(project: LocalProject): void {
-    if(!requireProjectAccount({kind:"duplicate",id:project.id}))return;
     if (projects.length >= 40) {
       setError("Лимит локальных проектов — 40. Удали ненужные перед копированием.");
       return;
@@ -585,7 +552,6 @@ export default function App() {
   }
 
   function openProject(project: LocalProject): void {
-    if(!requireProjectAccount({kind:"open",id:project.id}))return;
     pendingNewProjectRef.current=null;
     resetDraft(project.draft);
     setProjectId(project.id);
@@ -1532,7 +1498,7 @@ export default function App() {
           setAccount(signedIn);
           setEmailLink(null);
         }}
-        onSessionInvalidated={() => {setAccount(null);pendingNewProjectRef.current=null;backToDashboard();}}
+        onSessionInvalidated={() => setAccount(null)}
         onSignedOut={signOutOfAccount}
         onBackup={backupToAccount}
         onImport={() => importFromAccount()}
@@ -1544,14 +1510,13 @@ export default function App() {
       {mailLinkNeedsAccountRetry(emailLink, accountFeatureChecked, accountsAvailable) && (
         <div className="auth-mail-unavailable" role="alert">
           <div>
-            <strong>Ссылка из письма получена, но аккаунты пока недоступны.</strong>
-            <p>Запусти FastAPI с тестовой базой и SMTP или проверь
-              <code>/api/v1/features</code>. Ссылка сохранена — заново открывать письмо не нужно.</p>
+            <strong>Вход временно недоступен.</strong>
+            <p>Ссылка из письма сохранена — попробуй ещё раз чуть позже.</p>
           </div>
           <button type="button" className="btn" onClick={() => {
             setAccountFeatureChecked(false);
             setAccountFeatureRetry(value => value + 1);
-          }}>Повторить проверку</button>
+          }}>Попробовать снова</button>
         </div>
       )}
       {(storageWarning || error || notice) && (
@@ -1575,13 +1540,13 @@ export default function App() {
           </div>
         </button>
         <div className="header-right">
-          <span className="version"><span className="status-dot" /> Проекты на этом устройстве</span>
-          <button type="button" className="account-header-trigger"
+          {!account && <span className="version"><span className="status-dot" /> Сохраняется в этом браузере</span>}
+          {accountsAvailable && <button type="button" className="account-header-trigger"
             onClick={() => setAccountDialogOpen(true)}
             aria-label={account ? "Открыть аккаунт " + account.email : "Войти или зарегистрироваться"}>
             <span className="account-header-avatar" aria-hidden="true">{account ? account.email.slice(0, 1).toUpperCase() : <Icon name="user" size={14}/>}</span>
             <span>{account ? "Мой аккаунт" : "Войти"}</span>
-          </button>
+          </button>}
           {!!projectId && step === 3 && slides.length ? (
             <details className="export-menu" ref={exportMenuRef}>
               <summary className="btn btn-primary export-trigger" aria-label="Варианты экспорта">
@@ -1618,11 +1583,11 @@ export default function App() {
       {!projectId ? (
         <main className="projects-page" key="dashboard">
           <div className="projects-intro transition-enter">
-            <h1>Идеи становятся <em>историями.</em></h1>
-            <p>Каждая карусель — отдельный проект. Начни с идеи, выбери оформление и опубликуй.</p>
+            <h1>Карусели для соцсетей <em>за пару минут.</em></h1>
+            <p>Напиши текст, выбери стиль и скачай готовые картинки. Без регистрации.</p>
             <div className="projects-hero-actions">
               <button type="button" className="btn btn-primary projects-create" onClick={createNewProject}>
-                <Icon name="plus" size={18}/> Новый проект
+                <Icon name="plus" size={18}/> Создать карусель
               </button>
               <div className="ai-entry-wrap">
                 <button type="button" className="ai-entry-button" onClick={() => {
@@ -1645,25 +1610,25 @@ export default function App() {
           </div>
           <div className="projects-section-title">
             <h2>Мои проекты</h2>
-            <div className="projects-backup-actions" aria-label="Резервные копии проектов">
+            {projects.length > 0 && <div className="projects-backup-actions" aria-label="Резервные копии проектов">
               <button className="btn" type="button" disabled={!projects.length || backupImportBusy}
                 onClick={() => downloadProjectBackup(projects)}
-                title="Экспортировать все проекты в JSON-файл на устройство">
-                <Icon name="upload" size={15}/> Экспорт проектов
+                title="Скачать файл со всеми проектами, чтобы не потерять их">
+                <Icon name="upload" size={15}/> Сохранить копию
               </button>
               <button className="btn" type="button" disabled={backupImportBusy || projects.length >= 40}
-                onClick={() => {if(account)backupInputRef.current?.click();else setAccountDialogOpen(true);}}
-                title="Импортировать проекты из JSON-файла в этот браузер">
-                <Icon name="download" size={15}/> {backupImportBusy ? "Импортируем…" : "Импорт проектов"}
+                onClick={() => backupInputRef.current?.click()}
+                title="Вернуть проекты из ранее сохранённой копии">
+                <Icon name="download" size={15}/> {backupImportBusy ? "Загружаем…" : "Загрузить копию"}
               </button>
-              <input ref={backupInputRef} type="file" accept=".json,application/json"
-                className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
-                onChange={event => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void importProjectBackupFile(file);
-                }}/>
-            </div>
+            </div>}
+            <input ref={backupInputRef} type="file" accept=".json,application/json"
+              className="projects-backup-input" aria-label="Выбрать файл копии SwipeLab"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void importProjectBackupFile(file);
+              }}/>
           </div>
           {projects.length ? (<>
             <div className="projects-search">
@@ -1741,9 +1706,13 @@ export default function App() {
           </>) : (
             <div className="projects-empty">
               <Icon name="sparkles" size={24}/>
-              <h3>Здесь будет твоя коллекция.</h3>
-              <p>Создай первый проект. К нему всегда можно вернуться с этого устройства.</p>
+              <h3>Здесь будут твои карусели.</h3>
+              <p>Они сохраняются в этом браузере — можно закрыть вкладку и вернуться позже.</p>
               <button type="button" className="btn btn-primary" onClick={createNewProject}>Начать <Icon name="arrow-right" size={16}/></button>
+              <button type="button" className="projects-empty-restore"
+                disabled={backupImportBusy} onClick={() => backupInputRef.current?.click()}>
+                {backupImportBusy ? "Загружаем…" : "Есть сохранённая копия? Загрузить"}
+              </button>
             </div>
           )}
         </main>

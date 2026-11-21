@@ -372,6 +372,9 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 .projects-empty > span { display: block; color: #b98e69; font-size: 52px; }
 .projects-empty h3 { margin: 12px 0; color: #5f4537; font-family: Georgia, serif; font-size: 27px; font-weight: 500; }
 .projects-empty p { max-width: 340px; margin: 0 auto 20px; color: #998171; font-size: 13px; line-height: 1.65; }
+.projects-empty-restore { display: block; margin: 16px auto 0; padding: 4px 8px; border: 0; background: none; color: #998171; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.projects-empty-restore:hover { color: #5f4537; }
+.projects-empty-restore:disabled { cursor: default; opacity: .6; }
 .projects-footnote { margin: 24px 0 0; color: #9b887c; font-size: 12px; line-height: 1.7; }
 
 /* Portable JSON backups for browser-only users. */
@@ -383,8 +386,8 @@ input[type="range"] { width: 100%; accent-color: #9a6b56; margin: 7px 0 21px; }
 .projects-backup-actions small { color: #998171; font-size: 11px; line-height: 1.5; }
 .projects-backup-input { display: none; }
 @media (max-width: 440px) {
-  .projects-backup-actions { align-items: stretch; flex-direction: column; }
-  .projects-backup-actions .btn { width: 100%; }
+  .projects-backup-actions { flex-wrap: nowrap; width: 100%; }
+  .projects-backup-actions .btn { flex: 1; justify-content: center; }
 }
 
 /* Horizontal step navigation: direct return to earlier steps. */

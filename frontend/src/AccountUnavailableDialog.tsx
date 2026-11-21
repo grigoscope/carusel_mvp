@@ -24,22 +24,22 @@ export function AccountUnavailableDialog({open,checked,onRetry,onClose}:Props) {
         title="Закрыть" aria-label="Закрыть"><Icon name="close" size={18}/></button>
       <span className="account-eyebrow">SWIPELAB · АККАУНТ</span>
       <h2 id="account-unavailable-title">
-        {checked?"Вход скоро появится.":"Проверяем подключение."}
+        {checked?"Вход скоро появится.":"Секунду…"}
       </h2>
       <p className="account-subtitle">
         {checked
-          ? "Создание и редактирование проектов доступно после входа. Сервер регистрации ещё настраивается: подключаем базу данных и отправку писем."
-          : "Проверяем, доступна ли авторизация на этом сервере."}
+          ? "Аккаунты пока в разработке. Карусели можно создавать и скачивать и без них."
+          : "Проверяем, доступен ли вход."}
       </p>
       <div className="account-unavailable-actions">
         <button type="button" className="btn btn-primary" onClick={onRetry}>
           <Icon name="redo" size={16}/>
-          Повторить проверку
+          Попробовать снова
         </button>
-        <button type="button" className="btn" onClick={onClose}>Вернуться на главную</button>
+        <button type="button" className="btn" onClick={onClose}>Понятно</button>
       </div>
       <p className="account-privacy-note">
-        Ранее созданные проекты не удалены. После включения авторизации войди в аккаунт, чтобы продолжить работу.
+        Все твои проекты сохранены в этом браузере.
       </p>
     </div>
   </dialog>;

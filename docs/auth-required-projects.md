@@ -1,15 +1,18 @@
-# Auth-required project creation and pristine draft behavior
+# Guest mode and pristine draft behavior
+
+Sign-in is **optional**. Guests create, open, duplicate, edit, export and
+back up projects; everything is stored in this browser's localStorage.
+An account only adds cloud copies (and, later, Premium).
 
 ## Expected UI flow
 
-1. Open the main screen **without an active account**. Click **Новый проект** or the empty-state **Начать** button. No project is inserted into local storage; the login/register dialog opens.
-2. If `/api/v1/features` still reports `accounts_enabled:false`, the dialog explicitly explains that the server must be configured. **Project creation remains blocked**. Old browser projects are preserved.
-3. With backend auth enabled, log in or sign up and confirm the email. After successful login in the same browser session, the requested new project opens automatically. Closing login cancels the pending action.
-4. The editor shows blank cover/closing templates, but **nothing is saved yet**. Click back immediately → dashboard has no new card. Reload → still no new card.
-5. Create a project again; type into cover title/body, change a theme, add a card or insert a photo → a real project is saved at the first meaningful change. Go back and reload: the project remains.
-6. Existing saved projects are **never deleted**, even if older versions stored empty drafts. Opening/duplicating old projects also asks for login when signed out. Importing a JSON backup prompts for login rather than introducing new anonymous projects.
-7. Logout while editing → returns to dashboard. A fresh login is required to open or create more projects; local browser storage remains intact.
-8. A failed registration (SMTP/Resend/DB offline) does not create a usable fake session; no guest mode is re-enabled.
+1. Open the main screen without an account. «Создать карусель» opens the editor immediately; no login dialog.
+2. If `/api/v1/features` reports `accounts_enabled:false`, the header shows no «Войти» button at all — only the quiet «Сохраняется в этом браузере» hint.
+3. The editor shows blank cover/closing templates, but **nothing is saved yet**. Click back immediately → no new card. Reload → still no new card.
+4. Type into a title, change a theme, add a card or insert a photo → the project is saved at the first meaningful change and survives reload.
+5. The empty dashboard offers a small «Есть сохранённая копия? Загрузить» link; with projects, «Сохранить копию» / «Загрузить копию» appear next to «Мои проекты».
+6. With accounts enabled, signing in or out never closes the open editor and never touches local projects.
+7. Premium and AI generation still require an account (unchanged).
 
 ## Server rollout on Render
 
